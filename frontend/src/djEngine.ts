@@ -85,7 +85,8 @@ export class MagixlyDjEngine {
   public init(deckA: HTMLAudioElement, deckB: HTMLAudioElement) {
     if (this.ctx) return;
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const ctx = new AudioCtx();
+    // Larger buffers: the shortest ones crackle whenever the computer is busy with something else for a moment
+    const ctx = new AudioCtx({ latencyHint: 'playback' });
     this.ctx = ctx;
 
     // decks + effects -> duck (lowered under speech) -> limiter -> volume -> speakers
@@ -405,8 +406,8 @@ export class MagixlyDjEngine {
     // 3. Start it silently a little earlier, so there is time to line the beats up
     const overlap = plan.beats * plan.outBeat / outRate;
     const lead = Math.max(0, Math.min(overlap + 1.2, swapAt - ctx.currentTime - 0.12, (plan.swapIn - 0.01) / mix.rate));
-    // Up to 2 % (a third of a semitone) sounds cleaner and runs more evenly when simply played faster, like vinyl
-    inc.el.preservesPitch = Math.abs(mix.rate - 1) > 0.02;
+    // Up to 3.5 % (half a semitone) sounds cleaner simply played faster, like vinyl: time-stretching chops the sound
+    inc.el.preservesPitch = Math.abs(mix.rate - 1) > 0.035;
     inc.el.playbackRate = mix.rate;
     inc.el.currentTime = Math.max(0, plan.swapIn - lead * mix.rate);
     this.automate(mix, swapAt, skip);
