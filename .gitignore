@@ -1,0 +1,14 @@
+# Na GitHub patří jen web. Rádio (backend) běží na notebooku.
+backend/
+notebook/
+.claude/
+
+# Heslo do správy písniček (jen otisk) a přihlášení
+backend/admin.json
+
+backend/admin.json.tmp
+backend/cache/
+node_modules/
+dist/
+*.part
+*.tsbuildinfo
