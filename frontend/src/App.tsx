@@ -77,6 +77,7 @@ export default function App() {
   const waitingForSwapRef = useRef<boolean>(false);
   const heldStateRef = useRef<RadioState | null>(null);
   const mixRoundRef = useRef<number>(0);
+  const mixTrackRef = useRef<string>('');
   const currentTrackIdRef = useRef<string | null>(null);
   const isTunedInRef = useRef<boolean>(false);
   isTunedInRef.current = isTunedIn;
@@ -133,7 +134,6 @@ export default function App() {
     if (!deckARef.current || !deckBRef.current) return;
     djEngine.init(deckARef.current, deckBRef.current);
     djEngine.resume();
-    djEngine.setVolume(muted ? 0 : volume);
 
     const deckEl = getActiveDeckEl();
     const otherEl = getInactiveDeckEl();
@@ -197,10 +197,18 @@ export default function App() {
       if (state.serverNow) {
         serverClockOffsetRef.current = state.serverNow - Date.now();
       }
-      // The old song can still be heard for a moment: keep showing it until the decks change over
-      if (isTunedInRef.current && waitingForSwapRef.current && state.currentTrack?.id !== currentTrackIdRef.current) {
-        heldStateRef.current = state;
-        return;
+      const track = state.currentTrack;
+      if (isTunedInRef.current && track && track.id !== currentTrackIdRef.current) {
+        // The old song can still be heard for a moment: keep showing it until the decks change over
+        if (waitingForSwapRef.current && mixTrackRef.current === track.id) {
+          heldStateRef.current = state;
+          return;
+        }
+        // The change was missed (the radio was restarted or the connection dropped): join the song on air
+        if (mixTrackRef.current !== track.id) {
+          waitingForSwapRef.current = false;
+          loadTrackOnActiveDeck(track, Math.max(0, (Date.now() + serverClockOffsetRef.current - state.startedAt) / 1000));
+        }
       }
       showState(state);
     });
@@ -217,6 +225,7 @@ export default function App() {
     socket.on('radio:mix', (evt: { roundId: number; nextTrack: RadioTrack; skip: boolean; mix: MixPlan }) => {
       if (!evt?.nextTrack || !evt.mix) return;
       mixRoundRef.current = evt.roundId;
+      mixTrackRef.current = evt.nextTrack.id;
       if (isTunedInRef.current) mixIn(evt.nextTrack, evt.mix, evt.skip);
     });
 
