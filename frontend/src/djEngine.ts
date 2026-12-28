@@ -517,6 +517,7 @@ export class MagixlyDjEngine {
     const recent: number[] = [];
     const begun = performance.now();
     let set = mix.rate;
+    let changed = 0;
     while (mix.token === this.mixToken && this.running === mix && !out.el.paused) {
       await sleep(40);
       if (mix.token !== this.mixToken || (mix.swapped && mix.plan.beats === 0)) break;
@@ -534,11 +535,14 @@ export class MagixlyDjEngine {
       const open = inc.fader.gain.value;
       const heard = open > 0.05;
       const limit = open > 0.5 ? 0.012 : heard ? 0.04 : 0.25;
-      const nudge = Math.abs(error) < 0.005 ? 0 : Math.max(-limit, Math.min(limit, -error * (heard ? 1 : 3)));
+      // Every change of speed can be heard a little, so audible songs are corrected rarely, and only when it matters
+      if (heard && performance.now() - changed < 400) continue;
+      const nudge = Math.abs(error) < (!heard ? 0.005 : set === mix.rate ? 0.014 : 0.006) ? 0 : Math.max(-limit, Math.min(limit, -error * (heard ? 1 : 3)));
       const rate = mix.rate * (1 + nudge);
       if (Math.abs(rate - set) > 0.0015 || (nudge === 0 && set !== mix.rate)) {
         set = nudge === 0 ? mix.rate : rate;
         inc.el.playbackRate = set;
+        changed = performance.now();
         if (!heard) recent.length = 0;
       }
     }
