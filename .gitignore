@@ -12,3 +12,6 @@ node_modules/
 dist/
 *.part
 *.tsbuildinfo
+
+# Spousteni na tomhle pocitaci
+*.bat

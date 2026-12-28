@@ -5,7 +5,7 @@
 ## Jak to běží na internetu
 
 - **Web** (tenhle repozitář) je na GitHub Pages. Po každém nahrání do větve `main` ho sestaví a nasadí `.github/workflows/deploy-pages.yml`. V Settings → Pages musí být Source: GitHub Actions.
-- **Rádio** (`backend/`, na GitHub se nenahrává) běží na notebooku ze složky `notebook/Magixly-Radio`, návod je v ní v `NAVOD.txt`. Ven ho zpřístupní Tailscale Funnel na stálé adrese.
+- **Rádio** (`backend/`, na GitHub se nenahrává) běží na počítači, zapíná se souborem `SPUST-RADIO.bat`. Ven ho zpřístupní Tailscale Funnel (`ZVEREJNI-RADIO.bat`) na stálé adrese. Pro jiný počítač je připravená složka `notebook/Magixly-Radio` s návodem.
 - Adresu rádia web zná z proměnné `RADIO_SERVER` (Settings → Secrets and variables → Actions → Variables). Po změně web znovu nasaď (Actions → Run workflow).
 
 ## Texty písniček
