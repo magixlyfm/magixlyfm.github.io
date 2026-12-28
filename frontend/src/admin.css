@@ -57,6 +57,7 @@
 .ad-search button { position: absolute; right: 30px; width: 44px; height: 44px; display: grid; place-items: center; }
 
 .ad-source { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 15px; }
+.ad-source .ad-choice { margin-left: 0; }
 
 .ad-section { padding: 18px 0 26px; }
 .ad-section > p { max-width: 68ch; margin: 4px 0 14px; font-size: 15px; }
