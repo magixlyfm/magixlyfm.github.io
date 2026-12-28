@@ -7,6 +7,7 @@ import './admin.css';
 
 type List = 'favorite' | 'normal';
 type Filter = 'all' | List | 'removed';
+type Source = 'music' | 'youtube';
 
 interface Song {
   key: string;
@@ -26,14 +27,17 @@ interface Found {
   artist: string;
   duration: number;
   coverUrl?: string;
-  id?: string;
-  deezer?: number;
-  rank?: number;
+  id: string;
+  music?: boolean;
+  album?: string;
   list?: List;
   otherVersion?: string;
 }
 
 const PAGE = 60;
+const SOURCES: [Source, string][] = [['music', 'YT Music'], ['youtube', 'YouTube']];
+const SOURCE = 'magixly-fm-admin-source';
+const readSource = (): Source => { try { return localStorage.getItem(SOURCE) === 'youtube' ? 'youtube' : 'music'; } catch { return 'music'; } };
 const server = getInitialBackendUrl();
 // Anyone can send a link with their own ?server=. The sign-in belongs to one server and is never sent to another.
 const foreign = server !== getOwnBackendUrl();
@@ -50,7 +54,7 @@ const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').
 const count = (n: number) => n.toLocaleString('cs-CZ');
 const minutes = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 const readToken = () => { try { return localStorage.getItem(TOKEN) || ''; } catch { return ''; } };
-const small = (url?: string) => url?.replace(/\/\d+x\d+-/, '/120x120-');
+const small = (url?: string) => url?.replace(/\/\d+x\d+-/, '/120x120-').replace(/=w\d+-h\d+/, '=w120-h120');
 
 class ApiError extends Error {
   status: number;
@@ -72,7 +76,7 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
 }
 
 function Cover({ url }: { url?: string }) {
-  return url ? <img src={small(url)} alt="" loading="lazy" width={48} height={48} /> : <span className="ad-nocover" />;
+  return url ? <img src={small(url)} alt="" referrerPolicy="no-referrer" loading="lazy" width={48} height={48} /> : <span className="ad-nocover" />;
 }
 
 function Login({ onDone }: { onDone: () => void }) {
@@ -186,7 +190,8 @@ function Library({ onSignedOut }: { onSignedOut: () => void }) {
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const [shown, setShown] = useState(PAGE);
-  const [found, setFound] = useState<{ songs: Found[]; videos: Found[] } | null>(null);
+  const [found, setFound] = useState<Found[] | null>(null);
+  const [source, setSource] = useState<Source>(readSource);
   const [searching, setSearching] = useState(false);
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState<{ text: string; bad?: boolean; undo?: Song } | null>(null);
@@ -218,18 +223,24 @@ function Library({ onSignedOut }: { onSignedOut: () => void }) {
 
   // Look on the internet a moment after the typing stops
   useEffect(() => {
+    setNotice(n => (n?.bad ? null : n));
     setFound(null);
     setShown(PAGE);
     if (q.length < 2) { setSearching(false); return; }
     let current = true;
     setSearching(true);
     const timer = setTimeout(() => {
-      api<{ songs: Found[]; videos: Found[] }>(`find?q=${encodeURIComponent(q)}`)
-        .then(d => { if (current) setFound(d); }, e => { if (current) failed(e); })
+      api<{ results: Found[] }>(`find?from=${source}&q=${encodeURIComponent(q)}`)
+        .then(d => { if (current) setFound(d.results); }, e => { if (current) failed(e); })
         .finally(() => { if (current) setSearching(false); });
     }, 600);
     return () => { current = false; clearTimeout(timer); };
-  }, [q, failed]);
+  }, [q, source, failed]);
+
+  const chooseSource = (s: Source) => {
+    setSource(s);
+    try { localStorage.setItem(SOURCE, s); } catch { /* ignore */ }
+  };
 
   useEffect(() => {
     if (!notice || notice.bad) return;
@@ -262,10 +273,7 @@ function Library({ onSignedOut }: { onSignedOut: () => void }) {
     setSongs(list => [...(list || []).filter(s => s.key !== song.key), song]);
     setRemoved(list => list.filter(s => s.key !== song.key));
   };
-  const mark = (key: string, list?: List) => setFound(f => f && {
-    songs: f.songs.map(s => (s.key === key ? { ...s, list } : s)),
-    videos: f.videos.map(s => (s.key === key ? { ...s, list } : s))
-  });
+  const mark = (key: string, list?: List) => setFound(f => f && f.map(s => (s.key === key ? { ...s, list } : s)));
 
   const move = (key: string, list: List) => act(key, async () => {
     const { song } = await api<{ song: Song }>('move', { key, list });
@@ -286,13 +294,10 @@ function Library({ onSignedOut }: { onSignedOut: () => void }) {
     mark(s.key, song.list);
     setNotice({ text: `${song.title} je zpátky.` });
   });
-  const add = (r: Found, list: List) => act(r.id || r.key, async () => {
+  const add = (r: Found, list: List) => act(r.id, async () => {
     const { song } = await api<{ song: Song }>('add', { ...r, list });
     put(song);
-    setFound(f => {
-      const update = (x: Found) => (x === r || x.key === song.key ? { ...x, key: song.key, list: song.list } : x);
-      return f && { songs: f.songs.map(update), videos: f.videos.map(update) };
-    });
+    setFound(f => f && f.map(x => (x.id === r.id || x.key === song.key ? { ...x, key: song.key, list: song.list } : x)));
     setNotice({ text: `${song.title} je přidaná do ${list === 'favorite' ? 'oblíbených' : 'normálních'}.` });
   });
 
@@ -322,15 +327,15 @@ function Library({ onSignedOut }: { onSignedOut: () => void }) {
       <p>{hint}</p>
       <ul>
         {list.map(r => (
-          <li key={r.id || r.key} className="ad-row" data-in={Boolean(r.list)}>
+          <li key={r.id} className="ad-row" data-in={Boolean(r.list)}>
             <Cover url={r.coverUrl} />
             <span className="ad-name">
               <b>{r.title}</b>
-              <span>{r.artist}, {minutes(r.duration)}</span>
+              <span>{r.artist}, {minutes(r.duration)}{r.album && r.album !== r.title ? `, ${r.album}` : ''}</span>
               {r.list ? <em>Už tam je, v {r.list === 'favorite' ? 'oblíbených' : 'normálních'}</em>
                 : r.otherVersion && <em>V rádiu je jiná verze: {r.otherVersion}</em>}
             </span>
-            {r.list ? <>{nextButton(r)}{choice(r)}</> : busy.has(r.id || r.key) ? <span className="ad-wait">Přidávám…</span> : (
+            {r.list ? <>{nextButton(r)}{choice(r)}</> : busy.has(r.id) ? <span className="ad-wait">Přidávám…</span> : (
               <span className="ad-add">
                 <button type="button" onClick={() => add(r, 'favorite')} aria-label={`Přidat ${r.title} do oblíbených`}><Star size={15} aria-hidden /> Do oblíbených</button>
                 <button type="button" onClick={() => add(r, 'normal')} aria-label={`Přidat ${r.title} do normálních`}>Do normálních</button>
@@ -362,8 +367,15 @@ function Library({ onSignedOut }: { onSignedOut: () => void }) {
 
       <div className="ad-search">
         <Search size={20} aria-hidden />
-        <input ref={searchBox} type="text" value={query} onChange={e => setQuery(e.target.value)} placeholder="Název, interpret nebo odkaz z YouTube" aria-label="Hledat písničku" autoFocus />
+        <input ref={searchBox} type="text" value={query} onChange={e => setQuery(e.target.value)} placeholder="Název, interpret nebo odkaz" aria-label="Hledat písničku" autoFocus />
         {query && <button type="button" onClick={() => { setQuery(''); searchBox.current?.focus(); }} aria-label="Smazat hledání"><X size={20} /></button>}
+      </div>
+
+      <div className="ad-source">
+        <span id="ad-source">Nové písničky hledat na</span>
+        <span className="ad-choice" role="group" aria-labelledby="ad-source">
+          {SOURCES.map(([id, name]) => <button key={id} type="button" aria-pressed={source === id} onClick={() => chooseSource(id)}>{name}</button>)}
+        </span>
       </div>
 
       <section className="ad-section">
@@ -403,10 +415,11 @@ function Library({ onSignedOut }: { onSignedOut: () => void }) {
         )}
       </section>
 
-      {searching && <p className="ad-searching" role="status">Hledám na internetu…</p>}
-      {found && results('Přidat písničku', 'Rádio si ji samo najde na YouTube ve správné délce.', found.songs)}
-      {found && results('Přidat z YouTube', 'Pro remixy, slowed a věci, které jinde nejsou. Přidá se přesně tohle video.', found.videos)}
-      {found && found.songs.length + found.videos.length === 0 && <p className="ad-searching">Na internetu jsem nic nenašel.</p>}
+      {searching && <p className="ad-searching" role="status">Hledám na {source === 'music' && !isLink ? 'YT Music' : 'YouTube'}…</p>}
+      {found && (isLink ? results('Přidat podle odkazu', 'Přidá se přesně tahle nahrávka.', found)
+        : source === 'music' ? results('Přidat z YT Music', 'Nahrávky z alb, bez scének a mluvení. Přidá se přesně ta, kterou vybereš.', found)
+          : results('Přidat z YouTube', 'Pro remixy, slowed a věci, které na YT Music nejsou. Přidá se přesně tohle video.', found))}
+      {found?.length === 0 && <p className="ad-searching">{source === 'music' ? 'Na YT Music jsem nic nenašel. Zkus YouTube.' : 'Na YouTube jsem nic nenašel. Zkus YT Music.'}</p>}
 
       {notice && (
         <div className="ad-notice" data-bad={notice.bad} role={notice.bad ? 'alert' : 'status'}>
