@@ -61,6 +61,8 @@ export interface MixPlan {
   pick?: number;
   /** The song won the vote: which lines fit it, compared with the one before (faster, slower, style:rock…) */
   voted?: string;
+  /** What the radio knows about the coming song: hit, gem, rock, 1990, party, slow… */
+  about?: string[];
 }
 
 export interface RadioState {

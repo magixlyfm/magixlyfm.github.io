@@ -55,6 +55,12 @@ function Cover({ url, serverUrl, alt = '' }: { url: string; serverUrl: string; a
   return <img src={src} alt={alt} referrerPolicy="no-referrer" onError={() => setFailedUrl(url)} />;
 }
 
+/** What the replies were about lately, the last one first */
+const TOLD = 'magixly-fm-told';
+const readTold = (): string[] => {
+  try { const t = JSON.parse(localStorage.getItem(TOLD) || '[]'); return Array.isArray(t) ? t : []; } catch { return []; }
+};
+
 type LastPool = 'last' | 'last:hit' | 'last:gem' | 'last:liked' | 'last:fast' | 'last:slow';
 
 /** Opens and closes smoothly; what was inside stays until it is closed. */
@@ -380,23 +386,28 @@ export default function App() {
   const thankRef = useRef(0);
   /** How many times a dislike of this song has been taken back: the radio has something new to say each time. */
   const undoneRef = useRef<{ play: string; n: number }>({ play: '', n: 0 });
-  /** An answer that fits. Never about the same thing twice in a row, and now and then just a simple one. */
-  const toldRef = useRef<string[]>([]);
+  /** An answer that fits the song. What was talked about lately waits, also after the page was closed; now and then just a simple one. */
   const fitting = (what: 'l' | 'd' | 'v', topics: string[], simple: Cue, plain: number): Cue => {
     const hour = new Date().getHours();
     const dark = hour >= 20 || hour < 5;
+    const told = readTold();
     const list = topics
       .filter(a => (a === 'night' ? dark : a === 'sunny' ? !dark : true))
-      .map(a => `${what}_${what !== 'l' && a === 'top' ? 'hit' : a}`)
-      .filter(isCue).filter(c => !toldRef.current.includes(c));
+      .map(a => (a === 'top' && !isCue(`${what}_top`) ? `${what}_hit` : `${what}_${a}`))
+      .filter(isCue)
+      .map(cue => ({ cue, topic: cue.slice(2), at: told.indexOf(cue.slice(2)) }))
+      .filter(c => c.at !== 0);
     if (!list.length || Math.random() < plain) return simple;
-    const reply = list[Math.floor(Math.random() * list.length)];
-    toldRef.current = [reply, ...toldRef.current].slice(0, 2);
-    return reply;
+    // Any of the two that were not talked about for the longest time
+    const age = (at: number) => (at < 0 ? 99 + Math.random() : at);
+    const best = list.map(c => ({ ...c, age: age(c.at) })).sort((a, b) => b.age - a.age).slice(0, 2);
+    const { cue, topic } = best[Math.floor(Math.random() * best.length)];
+    try { localStorage.setItem(TOLD, JSON.stringify([topic, ...told.filter(t => t !== topic)].slice(0, 12))); } catch { /* ignore */ }
+    return cue;
   };
   const replyTo = (now: Kind): Cue => {
     const about = radioStateRef.current?.currentTrack?.about ?? [];
-    return now === 'like' ? fitting('l', about, 'thanks', 0.12) : fitting('d', about, 'noted', 0.35);
+    return now === 'like' ? fitting('l', about, 'thanks', 0.06) : fitting('d', about, 'noted', 0.08);
   };
   /** By the song somebody voted for, and by what their vote changed. */
   const replyToVote = (id: string, mine: string | null | undefined): Cue => {
@@ -407,7 +418,7 @@ export default function App() {
     const now = (others.find(([c]) => c === id)?.[1] ?? 0) + 1;
     const best = Math.max(0, ...others.filter(([c]) => c !== id).map(([, n]) => n));
     const stands = best === 0 && now === 1 ? 'first' : now === best + 1 ? 'lead' : now < best ? 'behind' : '';
-    return fitting('v', [...(song.about ?? []), ...(stands ? [stands] : [])], 'voted', 0.12);
+    return fitting('v', [...(song.about ?? []), ...(stands ? [stands] : [])], 'voted', 0.06);
   };
   const react = (kind: Kind, now: Kind | null) => {
     window.clearTimeout(thankRef.current);

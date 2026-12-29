@@ -26,4 +26,6 @@ onLang(() => { want(getLang()); changed.forEach(f => f()); });
 export const onLines = (f: () => void) => { changed.add(f); };
 /** Effects without a voice are the same for everybody. */
 export const linesOf = (pool: SweeperPool): Sweeper[] => { const own = pool === 'fx' ? undefined : have[getLang()]?.pools[pool]; return own?.length ? own : SWEEPERS[pool]; };
+/** Some kinds of lines are only in English; in another language something else is said instead of mixing the two. */
+export const hasLines = (kind: string): boolean => { const own = have[getLang()]; return !own || Boolean(own.cues[kind]?.length || own.pools[kind as SweeperPool]?.length); };
 export const cuesOf = (kind: string, english: string[]): string[] => { const own = have[getLang()]?.cues[kind]; return own?.length ? own : english; };

@@ -26,7 +26,9 @@ export type SweeperPool = 'fx' | 'transition' | 'whisper' | 'station'
   /** A song that lost its vote (or was voted for too late) gets its turn */
   | 'wish'
   /** During a long start of a song: how was the one before? */
-  | 'last' | 'last:hit' | 'last:gem' | 'last:liked' | 'last:fast' | 'last:slow';
+  | 'last' | 'last:hit' | 'last:gem' | 'last:liked' | 'last:fast' | 'last:slow'
+  /** About the song that is coming: how well known it is, its style, decade, mood */
+  | 'to:top' | 'to:hit' | 'to:gem' | 'to:new' | 'to:pop' | 'to:dance' | 'to:synth' | 'to:rock' | 'to:rap' | 'to:phonk' | 'to:cz' | 'to:1980' | 'to:1990' | 'to:2000' | 'to:party' | 'to:chill' | 'to:sunny' | 'to:night';
 
 export const SWEEPERS: Record<SweeperPool, Sweeper[]> = {
   fx: [
@@ -674,7 +676,15 @@ export const SWEEPERS: Record<SweeperPool, Sweeper[]> = {
     { file: '757_Won_They_Voted_So_Lets_Play.mp3', hit: 2.51, voiceEnd: 1.85 },
     { file: '758_Won_That_Was_Your_Choice_And.mp3', hit: 3.27, voiceEnd: 2.61 },
     { file: '759_Won_Every_Vote_Counted_Heres_Your.mp3', hit: 3.79, voiceEnd: 3.13 },
-    { file: '760_Won_Decided_By_You_Played_By.mp3', hit: 2.60, voiceEnd: 1.94 }
+    { file: '760_Won_Decided_By_You_Played_By.mp3', hit: 2.60, voiceEnd: 1.94 },
+    { file: '883_Won_The_Results_Are_In_And.mp3', hit: 2.64, voiceEnd: 1.98 },
+    { file: '884_Won_You_Put_It_On_Top.mp3', hit: 3.35, voiceEnd: 2.69 },
+    { file: '885_Won_You_Asked_Its_Here.mp3', hit: 2.95, voiceEnd: 2.29 },
+    { file: '886_Won_Counted_Checked_And_Ready_To.mp3', hit: 2.78, voiceEnd: 2.12 },
+    { file: '887_Won_The_Race_Is_Over_Meet.mp3', hit: 2.70, voiceEnd: 2.04 },
+    { file: '888_Won_One_List_One_Winner_And.mp3', hit: 2.92, voiceEnd: 2.26 },
+    { file: '889_Won_Drumroll_Please_No_Time_Just.mp3', hit: 3.03, voiceEnd: 2.37 },
+    { file: '890_Won_Your_Button_Your_Song.mp3', hit: 2.31, voiceEnd: 1.65 }
   ],
   faster: [
     { file: '761_Faster_You_Voted_For_Something_Faster.mp3', hit: 5.24, voiceEnd: 4.58 },
@@ -696,7 +706,13 @@ export const SWEEPERS: Record<SweeperPool, Sweeper[]> = {
     { file: '777_Faster_Shake_It_Off_Were_Speeding.mp3', hit: 2.84, voiceEnd: 2.18 },
     { file: '778_Faster_Turn_It_Up_Your_Pick.mp3', hit: 2.78, voiceEnd: 2.12 },
     { file: '779_Faster_You_Want_To_Dance_You.mp3', hit: 2.80, voiceEnd: 2.14 },
-    { file: '780_Faster_Next_Gear_Lets_Go.mp3', hit: 3.46, voiceEnd: 2.80 }
+    { file: '780_Faster_Next_Gear_Lets_Go.mp3', hit: 3.46, voiceEnd: 2.80 },
+    { file: '891_Faster_Your_Winner_Has_A_Faster.mp3', hit: 2.83, voiceEnd: 2.17 },
+    { file: '892_Faster_Legs_Ready_This_Ones_Quicker.mp3', hit: 2.67, voiceEnd: 2.01 },
+    { file: '893_Faster_It_Gets_Faster_Now.mp3', hit: 2.28, voiceEnd: 1.62 },
+    { file: '894_Faster_You_Voted_The_Speed_Up.mp3', hit: 2.88, voiceEnd: 2.22 },
+    { file: '895_Faster_Hands_On_The_Wheel_It.mp3', hit: 3.08, voiceEnd: 2.42 },
+    { file: '896_Faster_Goodbye_Slow_Lane.mp3', hit: 1.91, voiceEnd: 1.25 }
   ],
   slower: [
     { file: '781_Slower_You_Voted_To_Slow_It.mp3', hit: 3.77, voiceEnd: 3.12 },
@@ -716,7 +732,13 @@ export const SWEEPERS: Record<SweeperPool, Sweeper[]> = {
     { file: '795_Slower_Let_Your_Heart_Slow_Down.mp3', hit: 2.62, voiceEnd: 1.97 },
     { file: '796_Slower_A_Softer_Song_Chosen_By.mp3', hit: 3.90, voiceEnd: 3.25 },
     { file: '797_Slower_Put_Your_Feet_Up_This.mp3', hit: 3.58, voiceEnd: 2.93 },
-    { file: '798_Slower_You_Wanted_Slow_Here_It.mp3', hit: 3.98, voiceEnd: 3.33 }
+    { file: '798_Slower_You_Wanted_Slow_Here_It.mp3', hit: 3.98, voiceEnd: 3.33 },
+    { file: '897_Slower_Your_Winner_Takes_Its_Time.mp3', hit: 2.32, voiceEnd: 1.67 },
+    { file: '898_Slower_Softer_Now_As_You_Wished.mp3', hit: 4.52, voiceEnd: 3.87 },
+    { file: '899_Slower_You_Voted_The_Lights_Down.mp3', hit: 2.98, voiceEnd: 2.33 },
+    { file: '900_Slower_Lets_Land_Gently_With_This.mp3', hit: 2.46, voiceEnd: 1.81 },
+    { file: '901_Slower_Breathe_Out_Its_A_Slow.mp3', hit: 3.00, voiceEnd: 2.35 },
+    { file: '902_Slower_Easy_Does_It_Your_Choice.mp3', hit: 3.40, voiceEnd: 2.75 }
   ],
   same: [
     { file: '799_Same_You_Like_This_Mood_So.mp3', hit: 2.78, voiceEnd: 2.12 },
@@ -730,7 +752,13 @@ export const SWEEPERS: Record<SweeperPool, Sweeper[]> = {
     { file: '807_Same_Something_Different_Not_Yet_They.mp3', hit: 3.72, voiceEnd: 3.06 },
     { file: '808_Same_One_More_Like_That_You.mp3', hit: 2.65, voiceEnd: 1.99 },
     { file: '809_Same_Good_Mood_Stays_On_Heres.mp3', hit: 3.10, voiceEnd: 2.44 },
-    { file: '810_Same_Rolling_Right_On_Just_Like.mp3', hit: 2.90, voiceEnd: 2.24 }
+    { file: '810_Same_Rolling_Right_On_Just_Like.mp3', hit: 2.90, voiceEnd: 2.24 },
+    { file: '903_Same_The_Mood_Stays_The_Song.mp3', hit: 2.95, voiceEnd: 2.29 },
+    { file: '904_Same_You_Know_What_You_Like.mp3', hit: 2.69, voiceEnd: 2.03 },
+    { file: '905_Same_Stay_Right_Where_You_Are.mp3', hit: 3.07, voiceEnd: 2.41 },
+    { file: '906_Same_Dont_Change_A_Thing_Just.mp3', hit: 3.30, voiceEnd: 2.64 },
+    { file: '907_Same_Same_Road_Next_Song.mp3', hit: 2.05, voiceEnd: 1.39 },
+    { file: '908_Same_Still_In_The_Zone_Thanks.mp3', hit: 2.32, voiceEnd: 1.66 }
   ],
   queue: [
     { file: '811_Queue_Not_This_One_The_Next.mp3', hit: 3.19, voiceEnd: 2.53 },
@@ -819,5 +847,138 @@ export const SWEEPERS: Record<SweeperPool, Sweeper[]> = {
     { file: '880_Lastslow_Was_The_Last_One_Too.mp3', hit: 0.97, voiceEnd: 3.14 },
     { file: '881_Lastslow_Still_Dreaming_How_Was_The.mp3', hit: 0.80, voiceEnd: 3.88 },
     { file: '882_Lastslow_A_Quiet_Moment_That_Last.mp3', hit: 0.35, voiceEnd: 2.91 }
+  ],
+  'to:top': [
+    { file: '909_Totop_You_Know_This_One_From.mp3', hit: 2.92, voiceEnd: 2.26 },
+    { file: '910_Totop_Make_Room_For_A_Legend.mp3', hit: 2.29, voiceEnd: 1.63 },
+    { file: '911_Totop_This_One_Needs_No_Introduction.mp3', hit: 4.14, voiceEnd: 3.48 },
+    { file: '912_Totop_A_Song_Everybody_Grew_Up.mp3', hit: 3.00, voiceEnd: 2.34 },
+    { file: '913_Totop_One_Of_The_Greats_Coming.mp3', hit: 3.41, voiceEnd: 2.75 },
+    { file: '914_Totop_If_You_Dont_Sing_Now.mp3', hit: 2.17, voiceEnd: 1.51 },
+    { file: '915_Totop_Ready_For_A_Classic_Always.mp3', hit: 2.65, voiceEnd: 1.99 },
+    { file: '916_Totop_This_One_Never_Needed_Help.mp3', hit: 2.90, voiceEnd: 2.24 }
+  ],
+  'to:hit': [
+    { file: '917_Tohit_Youve_Heard_This_One_Youll.mp3', hit: 2.75, voiceEnd: 2.09 },
+    { file: '918_Tohit_Here_Comes_A_Big_One.mp3', hit: 2.23, voiceEnd: 1.57 },
+    { file: '919_Tohit_You_Know_This_One.mp3', hit: 2.53, voiceEnd: 1.87 },
+    { file: '920_Tohit_Hit_Incoming.mp3', hit: 2.16, voiceEnd: 1.50 },
+    { file: '921_Tohit_The_One_With_That_Chorus.mp3', hit: 2.88, voiceEnd: 2.22 },
+    { file: '922_Tohit_Volume_Up_This_Ones_A.mp3', hit: 2.40, voiceEnd: 1.74 }
+  ],
+  'to:gem': [
+    { file: '923_Togem_You_Probably_Dont_Know_This.mp3', hit: 2.92, voiceEnd: 2.26 },
+    { file: '924_Togem_Straight_From_The_Secret_Drawer.mp3', hit: 2.46, voiceEnd: 1.80 },
+    { file: '925_Togem_Listen_Closely_This_Ones_Rare.mp3', hit: 4.19, voiceEnd: 3.53 },
+    { file: '926_Togem_A_Little_Discovery_Coming_Up.mp3', hit: 2.95, voiceEnd: 2.29 },
+    { file: '927_Togem_Ears_Open_Heres_Something_Different.mp3', hit: 3.81, voiceEnd: 3.15 },
+    { file: '928_Togem_Nobody_Plays_This_One_We.mp3', hit: 2.59, voiceEnd: 1.93 },
+    { file: '929_Togem_Whats_Next_Something_Youve_Never.mp3', hit: 2.97, voiceEnd: 2.31 }
+  ],
+  'to:new': [
+    { file: '930_Tonew_Fresh_Music_Coming_In.mp3', hit: 2.12, voiceEnd: 1.46 },
+    { file: '931_Tonew_This_Is_What_Now_Sounds.mp3', hit: 2.44, voiceEnd: 1.78 },
+    { file: '932_Tonew_Something_New.mp3', hit: 2.38, voiceEnd: 1.72 },
+    { file: '933_Tonew_New_On_Your_Radio_Right.mp3', hit: 2.73, voiceEnd: 2.07 },
+    { file: '934_Tonew_Still_Warm_Heres_A_New.mp3', hit: 3.43, voiceEnd: 2.77 },
+    { file: '935_Tonew_Hear_It_First_Hear_It.mp3', hit: 2.09, voiceEnd: 1.43 }
+  ],
+  'to:pop': [
+    { file: '936_Topop_A_Little_Pop_To_Brighten.mp3', hit: 2.49, voiceEnd: 1.83 },
+    { file: '937_Topop_Here_Comes_The_Catchy_Part.mp3', hit: 2.43, voiceEnd: 1.77 },
+    { file: '938_Topop_Try_Not_To_Hum.mp3', hit: 2.64, voiceEnd: 1.98 },
+    { file: '939_Topop_Pure_Pop_Right_Ahead.mp3', hit: 2.45, voiceEnd: 1.79 },
+    { file: '940_Topop_This_One_Sticks.mp3', hit: 2.67, voiceEnd: 2.01 }
+  ],
+  'to:dance': [
+    { file: '941_Todance_Dancers_This_Is_For_You.mp3', hit: 2.15, voiceEnd: 1.49 },
+    { file: '942_Todance_The_Floor_Is_Open.mp3', hit: 2.23, voiceEnd: 1.57 },
+    { file: '943_Todance_Feel_The_Beat_Coming.mp3', hit: 3.39, voiceEnd: 2.73 },
+    { file: '944_Todance_Shoes_On_Heres_The_Beat.mp3', hit: 2.17, voiceEnd: 1.51 },
+    { file: '945_Todance_Next_Stop_The_Dance_Floor.mp3', hit: 2.28, voiceEnd: 1.62 }
+  ],
+  'to:synth': [
+    { file: '946_Tosynth_Neon_Lights_On_Here_We.mp3', hit: 2.36, voiceEnd: 1.70 },
+    { file: '947_Tosynth_Synthesizers_Take_Over.mp3', hit: 2.73, voiceEnd: 2.07 },
+    { file: '948_Tosynth_Electric_Dreams.mp3', hit: 3.15, voiceEnd: 2.49 },
+    { file: '949_Tosynth_Let_The_Machines_Sing.mp3', hit: 1.88, voiceEnd: 1.22 },
+    { file: '950_Tosynth_Switch_On_The_Glow.mp3', hit: 1.75, voiceEnd: 1.09 }
+  ],
+  'to:rock': [
+    { file: '951_Torock_Guitars_Please.mp3', hit: 2.10, voiceEnd: 1.44 },
+    { file: '952_Torock_Lets_Get_A_Little_Louder.mp3', hit: 1.98, voiceEnd: 1.32 },
+    { file: '953_Torock_Here_Come_The_Guitars.mp3', hit: 2.52, voiceEnd: 1.86 },
+    { file: '954_Torock_Time_To_Rock.mp3', hit: 2.58, voiceEnd: 1.92 },
+    { file: '955_Torock_Plug_In_The_Amps.mp3', hit: 1.74, voiceEnd: 1.08 }
+  ],
+  'to:rap': [
+    { file: '956_Torap_Mics_On_Here_Come_The.mp3', hit: 2.45, voiceEnd: 1.79 },
+    { file: '957_Torap_Beats_And_Bars_Up_Next.mp3', hit: 2.53, voiceEnd: 1.87 },
+    { file: '958_Torap_Listen_To_The_Flow.mp3', hit: 2.71, voiceEnd: 2.05 },
+    { file: '959_Torap_Heads_Up_Time_To_Nod.mp3', hit: 2.50, voiceEnd: 1.84 },
+    { file: '960_Torap_Rap_Time_Pass_The_Mic.mp3', hit: 3.27, voiceEnd: 2.61 }
+  ],
+  'to:phonk': [
+    { file: '961_Tophonk_Buckle_Up_It_Gets_Dark.mp3', hit: 2.77, voiceEnd: 2.11 },
+    { file: '962_Tophonk_Bass_Warning.mp3', hit: 2.09, voiceEnd: 1.43 },
+    { file: '963_Tophonk_Night_Drive.mp3', hit: 2.97, voiceEnd: 2.31 },
+    { file: '964_Tophonk_Engines_On.mp3', hit: 1.65, voiceEnd: 0.99 },
+    { file: '965_Tophonk_Let_It_Drift.mp3', hit: 1.58, voiceEnd: 0.92 }
+  ],
+  'to:cz': [
+    { file: '966_Tocz_Now_Something_From_Home.mp3', hit: 2.08, voiceEnd: 1.42 },
+    { file: '967_Tocz_Heres_One_In_Your_Own.mp3', hit: 2.36, voiceEnd: 1.70 },
+    { file: '968_Tocz_It_Sounds_Like_Home.mp3', hit: 2.90, voiceEnd: 2.24 },
+    { file: '969_Tocz_Local_Music_Coming_Right_Up.mp3', hit: 2.48, voiceEnd: 1.82 },
+    { file: '970_Tocz_Our_Own_People_On_Air.mp3', hit: 2.50, voiceEnd: 1.84 }
+  ],
+  'to:1980': [
+    { file: '971_To1980_Next_Stop_The_Eighties.mp3', hit: 2.32, voiceEnd: 1.66 },
+    { file: '972_To1980_Set_The_Clock_Back_Way.mp3', hit: 2.70, voiceEnd: 2.04 },
+    { file: '973_To1980_Do_You_Remember_The_Eighties.mp3', hit: 2.50, voiceEnd: 1.84 },
+    { file: '974_To1980_Big_Drums_Big_Hair_Here.mp3', hit: 3.59, voiceEnd: 2.93 },
+    { file: '975_To1980_Cassette_In_Press_Play.mp3', hit: 2.12, voiceEnd: 1.46 }
+  ],
+  'to:1990': [
+    { file: '976_To1990_Back_To_The_Nineties_We.mp3', hit: 2.45, voiceEnd: 1.79 },
+    { file: '977_To1990_Heres_One_From_The_Nineties.mp3', hit: 2.13, voiceEnd: 1.47 },
+    { file: '978_To1990_Nineties_Close_Your_Eyes.mp3', hit: 2.81, voiceEnd: 2.15 },
+    { file: '979_To1990_Discman_Ready_Nineties_Time.mp3', hit: 3.66, voiceEnd: 3.00 },
+    { file: '980_To1990_Straight_Out_Of_The_Nineties.mp3', hit: 1.95, voiceEnd: 1.29 }
+  ],
+  'to:2000': [
+    { file: '981_To2000_The_Two_Thousands_Are_Calling.mp3', hit: 2.43, voiceEnd: 1.77 },
+    { file: '982_To2000_Remember_This_From_The_Two.mp3', hit: 2.46, voiceEnd: 1.80 },
+    { file: '983_To2000_Twenty_Years_Ago_Or_More.mp3', hit: 3.34, voiceEnd: 2.68 },
+    { file: '984_To2000_Flip_Your_Phone_Open_Here.mp3', hit: 3.48, voiceEnd: 2.82 },
+    { file: '985_To2000_Back_When_Phones_Had_Buttons.mp3', hit: 2.19, voiceEnd: 1.53 }
+  ],
+  'to:party': [
+    { file: '986_Toparty_Energy_Up_Here_We_Go.mp3', hit: 2.20, voiceEnd: 1.54 },
+    { file: '987_Toparty_Nobody_Sits_Down_Now.mp3', hit: 2.58, voiceEnd: 1.92 },
+    { file: '988_Toparty_Get_Ready.mp3', hit: 2.67, voiceEnd: 2.01 },
+    { file: '989_Toparty_Lets_Wake_The_Neighbors.mp3', hit: 2.04, voiceEnd: 1.38 },
+    { file: '990_Toparty_This_One_Has_No_Volume.mp3', hit: 2.40, voiceEnd: 1.74 }
+  ],
+  'to:chill': [
+    { file: '991_Tochill_Now_Just_Relax.mp3', hit: 2.87, voiceEnd: 2.21 },
+    { file: '992_Tochill_Lets_Slow_The_Evening_Down.mp3', hit: 2.68, voiceEnd: 2.02 },
+    { file: '993_Tochill_Lean_Back_For_This_One.mp3', hit: 2.86, voiceEnd: 2.20 },
+    { file: '994_Tochill_Take_A_Deep_Breath.mp3', hit: 2.75, voiceEnd: 2.09 },
+    { file: '995_Tochill_Something_Soft_For_Your_Ears.mp3', hit: 2.29, voiceEnd: 1.63 }
+  ],
+  'to:sunny': [
+    { file: '1000_Tosunny_Feel_The_Warmth.mp3', hit: 2.58, voiceEnd: 1.92 },
+    { file: '996_Tosunny_A_Little_Sunshine_Coming_Through.mp3', hit: 2.47, voiceEnd: 1.81 },
+    { file: '997_Tosunny_Good_Mood_Incoming.mp3', hit: 2.58, voiceEnd: 1.92 },
+    { file: '998_Tosunny_Smile_Its_That_Kind_Of.mp3', hit: 3.28, voiceEnd: 2.62 },
+    { file: '999_Tosunny_Sunglasses_On_For_This_One.mp3', hit: 2.25, voiceEnd: 1.59 }
+  ],
+  'to:night': [
+    { file: '1001_Tonight_Something_For_The_Night.mp3', hit: 2.70, voiceEnd: 2.04 },
+    { file: '1002_Tonight_One_For_The_Late_Hours.mp3', hit: 2.54, voiceEnd: 1.88 },
+    { file: '1003_Tonight_City_Lights_And_This_Song.mp3', hit: 2.91, voiceEnd: 2.25 },
+    { file: '1004_Tonight_The_Night_Is_Ours.mp3', hit: 2.92, voiceEnd: 2.26 },
+    { file: '1005_Tonight_Stay_Up_A_Little_Longer.mp3', hit: 2.02, voiceEnd: 1.36 }
   ]
 };

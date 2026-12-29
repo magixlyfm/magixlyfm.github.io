@@ -1,5 +1,5 @@
 import { SWEEPERS, type Sweeper, type SweeperPool, type When } from './sweepers';
-import { cuesOf, linesOf, onLines } from './lines';
+import { cuesOf, hasLines, linesOf, onLines } from './lines';
 import { every, later, sleep } from './ticker';
 import type { MixPlan } from './types';
 
@@ -60,12 +60,13 @@ let heard: string[] = [];
 try { heard = JSON.parse(localStorage.getItem(HEARD) || '[]'); } catch { /* ignore */ }
 if (!Array.isArray(heard)) heard = [];
 function remember(name: string) {
-  heard = [...heard.filter(h => h !== name), name].slice(-600);
+  heard = [...heard.filter(h => h !== name), name].slice(-2500);
   try { localStorage.setItem(HEARD, JSON.stringify(heard)); } catch { /* ignore */ }
 }
 /** In a random order, to be taken from the end: first the ones never heard, then those heard the longest ago. */
 const freshest = <T,>(list: T[], nameOf: (x: T) => string): T[] =>
   list.map(x => ({ x, at: heard.indexOf(nameOf(x)), r: Math.random() })).sort((a, b) => b.at - a.at || a.r - b.r).map(o => o.x);
+const THANKS_MORE = Array.from({ length: 10 }, (_, i) => 100 + i), NOTED_MORE = Array.from({ length: 12 }, (_, i) => 100 + i), VOTE_MORE = Array.from({ length: 8 }, (_, i) => 100 + i);
 /** Short sounds for what people press (public/sweepers/ui). */
 const CUES = {
   like: ['like1', 'like2', 'like3', 'like4'],
@@ -73,69 +74,106 @@ const CUES = {
   undo: ['undo1', 'undo2'],
   pick: ['pick1', 'pick2'],
   near: ['near1', 'near2'],
-  thanks: ['say_nice', 'say_loveit', 'say_thanks', 'say_ohyes', ...named('say_thanks', [0, 1, 2, 3, 5, 6, 7, 8, 10, 11, 14, 15, 16, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29])],
-  noted: ['say_gotit', 'say_noted', ...named('say_noted', [0, 1, 3, 4, 5, 6, 8, 9, 11, 12, 13, 15, 17, 18, 19, 20, 21])],
+  thanks: [...named('say_thanks', THANKS_MORE), 'say_nice', 'say_loveit', 'say_thanks', 'say_ohyes', ...named('say_thanks', [0, 1, 2, 3, 5, 6, 7, 8, 10, 11, 14, 15, 16, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29])],
+  noted: [...named('say_noted', NOTED_MORE), 'say_gotit', 'say_noted', ...named('say_noted', [0, 1, 3, 4, 5, 6, 8, 9, 11, 12, 13, 15, 17, 18, 19, 20, 21])],
   back: named('say_back', [0, 1, 2, 4, 5, 6, 7, 9, 10, 11, 13, 14, 15, 16, 17, 18, 19, 20, 21]),
-  voted: named('say_vote', [0, 2, 3, 4, 6, 7, 8, 10, 11, 12, 14, 15, 16, 17, 18, 19, 20, 21]),
+  voted: [...named('say_vote', VOTE_MORE), ...named('say_vote', [0, 2, 3, 4, 6, 7, 8, 10, 11, 12, 14, 15, 16, 17, 18, 19, 20, 21])],
   back2: named('say_back2_', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]),
   back3: named('say_back3_', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]),
   again2: named('say_again2_', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]),
   again3: named('say_again3_', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]),
   // Replies to a vote, by the song and by how the vote stands
-  v_first: named('say_v_first_', upTo(6)),
-  v_lead: named('say_v_lead_', upTo(6)),
-  v_behind: named('say_v_behind_', upTo(6)),
-  v_hit: named('say_v_hit_', upTo(7)),
-  v_gem: named('say_v_gem_', upTo(7)),
-  v_fast: named('say_v_fast_', upTo(6)),
-  v_slow: named('say_v_slow_', upTo(6)),
-  v_party: named('say_v_party_', upTo(5)),
-  v_chill: named('say_v_chill_', upTo(5)),
-  v_dance: named('say_v_dance_', upTo(5)),
-  v_rock: named('say_v_rock_', upTo(5)),
-  v_synth: named('say_v_synth_', upTo(4)),
-  v_rap: named('say_v_rap_', upTo(4)),
-  v_phonk: named('say_v_phonk_', upTo(4)),
-  v_pop: named('say_v_pop_', upTo(4)),
-  v_cz: named('say_v_cz_', upTo(4)),
-  v_1980: named('say_v_1980_', upTo(5)),
-  v_1990: named('say_v_1990_', upTo(5)),
-  v_2000: named('say_v_2000_', upTo(4)),
+  v_first: named('say_v_first_', upTo(11)),
+  v_lead: named('say_v_lead_', upTo(12)),
+  v_behind: named('say_v_behind_', upTo(12)),
+  v_hit: named('say_v_hit_', upTo(13)),
+  v_gem: named('say_v_gem_', upTo(13)),
+  v_fast: named('say_v_fast_', upTo(11)),
+  v_slow: named('say_v_slow_', upTo(11)),
+  v_party: named('say_v_party_', upTo(10)),
+  v_chill: named('say_v_chill_', upTo(10)),
+  v_dance: named('say_v_dance_', upTo(10)),
+  v_rock: named('say_v_rock_', upTo(10)),
+  v_synth: named('say_v_synth_', upTo(9)),
+  v_rap: named('say_v_rap_', upTo(9)),
+  v_phonk: named('say_v_phonk_', upTo(9)),
+  v_pop: named('say_v_pop_', upTo(9)),
+  v_cz: named('say_v_cz_', upTo(9)),
+  v_1980: named('say_v_1980_', upTo(10)),
+  v_1990: named('say_v_1990_', upTo(10)),
+  v_2000: named('say_v_2000_', upTo(9)),
   // Replies to a like (l_) and a dislike (d_) that fit the song: how famous it is, its style, time, mood and pace
-  l_top: named('say_l_top_', upTo(10)),
-  l_hit: named('say_l_hit_', upTo(8)),
-  l_known: named('say_l_known_', upTo(8)),
-  l_gem: named('say_l_gem_', upTo(9)),
-  l_new: named('say_l_new_', upTo(6)),
-  l_pop: named('say_l_pop_', upTo(6)),
-  l_dance: named('say_l_dance_', upTo(7)),
-  l_synth: named('say_l_synth_', upTo(6)),
-  l_rock: named('say_l_rock_', upTo(7)),
-  l_rap: named('say_l_rap_', upTo(6)),
-  l_phonk: named('say_l_phonk_', upTo(6)),
-  l_cz: named('say_l_cz_', upTo(6)),
-  l_1980: named('say_l_1980_', upTo(6)),
-  l_1990: named('say_l_1990_', upTo(6)),
-  l_2000: named('say_l_2000_', upTo(6)),
-  l_party: named('say_l_party_', upTo(7)),
-  l_chill: named('say_l_chill_', upTo(6)),
-  l_sunny: named('say_l_sunny_', upTo(6)),
-  l_night: named('say_l_night_', upTo(6)),
-  l_fast: named('say_l_fast_', upTo(6)),
-  l_slow: named('say_l_slow_', upTo(6)),
-  d_hit: named('say_d_hit_', upTo(6)),
-  d_gem: named('say_d_gem_', upTo(6)),
-  d_fast: named('say_d_fast_', upTo(6)),
-  d_slow: named('say_d_slow_', upTo(6)),
+  l_top: named('say_l_top_', upTo(18)),
+  l_hit: named('say_l_hit_', upTo(16)),
+  l_known: named('say_l_known_', upTo(14)),
+  l_gem: named('say_l_gem_', upTo(16)),
+  l_new: named('say_l_new_', upTo(13)),
+  l_pop: named('say_l_pop_', upTo(13)),
+  l_dance: named('say_l_dance_', upTo(14)),
+  l_synth: named('say_l_synth_', upTo(12)),
+  l_rock: named('say_l_rock_', upTo(14)),
+  l_rap: named('say_l_rap_', upTo(12)),
+  l_phonk: named('say_l_phonk_', upTo(12)),
+  l_cz: named('say_l_cz_', upTo(12)),
+  l_1980: named('say_l_1980_', upTo(12)),
+  l_1990: named('say_l_1990_', upTo(12)),
+  l_2000: named('say_l_2000_', upTo(12)),
+  l_party: named('say_l_party_', upTo(13)),
+  l_chill: named('say_l_chill_', upTo(12)),
+  l_sunny: named('say_l_sunny_', upTo(12)),
+  l_night: named('say_l_night_', upTo(12)),
+  l_fast: named('say_l_fast_', upTo(12)),
+  l_slow: named('say_l_slow_', upTo(12)),
+  d_top: named('say_d_top_', upTo(12)),
+  d_known: named('say_d_known_', upTo(8)),
+  d_new: named('say_d_new_', upTo(10)),
+  d_pop: named('say_d_pop_', upTo(8)),
+  d_dance: named('say_d_dance_', upTo(8)),
+  d_synth: named('say_d_synth_', upTo(7)),
+  d_rock: named('say_d_rock_', upTo(8)),
+  d_rap: named('say_d_rap_', upTo(7)),
+  d_phonk: named('say_d_phonk_', upTo(7)),
+  d_cz: named('say_d_cz_', upTo(7)),
+  d_1980: named('say_d_1980_', upTo(7)),
+  d_1990: named('say_d_1990_', upTo(7)),
+  d_2000: named('say_d_2000_', upTo(7)),
+  d_party: named('say_d_party_', upTo(8)),
+  d_chill: named('say_d_chill_', upTo(7)),
+  d_sunny: named('say_d_sunny_', upTo(6)),
+  d_night: named('say_d_night_', upTo(6)),
+  v_top: named('say_v_top_', upTo(7)),
+  v_known: named('say_v_known_', upTo(6)),
+  v_new: named('say_v_new_', upTo(6)),
+  v_sunny: named('say_v_sunny_', upTo(5)),
+  v_night: named('say_v_night_', upTo(5)),
+  // Without number 4: it says the same as number 0
+  d_hit: named('say_d_hit_', upTo(16).filter(n => n !== 4)),
+  d_gem: named('say_d_gem_', upTo(14)),
+  d_fast: named('say_d_fast_', upTo(13)),
+  d_slow: named('say_d_slow_', upTo(13)),
   late: named('say_late_', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])
 };
 export type Cue = keyof typeof CUES;
-export const isCue = (name: string): name is Cue => name in CUES;
+/** Whether there is such a reply in the listener's language. */
+export const isCue = (name: string): name is Cue => name in CUES && hasLines(name);
 const SILENT: Cue[] = ['like', 'dislike', 'undo', 'pick', 'near'];
 const isSpoken = (kind: Cue) => !SILENT.includes(kind);
 
 /** The spoken lines for a change the listeners chose: which decade or style it is, if they said so. */
 const poolOf = (plan: MixPlan): SweeperPool | undefined => (plan.asked ? 'next' : [plan.topic, plan.change, plan.voted].find((p): p is SweeperPool => Boolean(p && p in SWEEPERS)));
+
+/** Lines about the song that is coming, by what the radio knows about it. */
+const songPools = (about: string[] = []): SweeperPool[] => {
+  const hour = new Date().getHours(), dark = hour >= 20 || hour < 5;
+  return about.filter(a => (a === 'night' ? dark : a === 'sunny' ? !dark : true)).map(a => `to:${a}`).filter((p): p is SweeperPool => p in SWEEPERS && hasLines(p));
+};
+/** What is said when the listeners changed the song or voted for it; where only "you voted" would fit, half the time it is about the song itself. */
+const spokenPool = (plan: MixPlan): SweeperPool | undefined => {
+  const pool = poolOf(plan);
+  if (!pool || !['won', 'same', 'new'].includes(pool)) return pool;
+  const own = songPools(plan.about), chance = ((plan.pick ?? 0) * 7.31) % 1;
+  return own.length && chance > 0.5 ? pickFrom(own, (chance - 0.5) * 2) : pool;
+};
 
 const pickFrom = <T,>(list: T[], pick: number): T => list[Math.min(list.length - 1, Math.floor(pick * list.length))];
 const OPEN = 20000;
@@ -646,8 +684,14 @@ export class MagixlyDjEngine {
     const mix: RunningMix = { token: this.mixToken, from, to, plan, at: plan.at, rate: 1, started: false, swapped: false, onSwap };
     this.running = mix;
     // Its spoken line has to be here in time
-    const pool = poolOf(plan);
+    const pool = spokenPool(plan);
     if (pool) this.queueSweeper(pool, pickFrom(this.fitting(pool), plan.pick ?? 0));
+    this.aboutNext = undefined;
+    if (!pool && this.voice && (this.transitionCount + 1) % 4 === 0) { // its turn to introduce the song
+      const own = songPools(plan.about).sort((a, b) => this.poolAt(a) - this.poolAt(b)).slice(0, 2);
+      this.aboutNext = own[Math.floor(Math.random() * own.length)];
+      if (this.aboutNext) this.queueSweeper(this.aboutNext);
+    }
     void this.perform(mix, url, skip);
     return to;
   }
@@ -1003,6 +1047,10 @@ export class MagixlyDjEngine {
     return next;
   }
 
+  private aboutNext: SweeperPool | undefined;
+  /** How lately something from this pool was heard, -1 for never. */
+  private poolAt(pool: SweeperPool) { return Math.max(-1, ...linesOf(pool).map(l => heard.lastIndexOf(l.file))); }
+
   /** Keeps one decoded sweeper per pool ready, so it fires exactly on the transition. */
   private queueSweeper(pool: SweeperPool, wanted?: Sweeper): QueuedSweeper | null {
     const ctx = this.ctx;
@@ -1171,11 +1219,11 @@ export class MagixlyDjEngine {
 
   /** A soft effect that lands on the change; every other one speaks, unless the listener does not want it. */
   private playMixSweeper(plan: MixPlan, landAt: number) {
-    const change = this.voice && this.settled ? poolOf(plan) : plan.change && 'fx';
+    const change = this.voice && this.settled ? spokenPool(plan) : plan.change && 'fx';
     if (change) { void this.playSweeper(change, landAt, 2.5); return; }
     this.transitionCount++;
     const speaks = this.voice > 0 && this.settled && this.transitionCount % 2 === 0;
-    const pool: SweeperPool = !speaks ? 'fx' : (['transition', 'whisper', 'transition', 'station'] as const)[this.transitionCount / 2 % 4];
+    const pool: SweeperPool = !speaks ? 'fx' : this.aboutNext ?? (['transition', 'whisper', 'transition', 'station'] as const)[this.transitionCount / 2 % 4];
     // Two songs flowing together need no effect, and a late one would only get in the way
     if (!speaks && plan.kind === 'blend') return;
     const hit = this.sweeperQueue[pool]?.sweeper.hit ?? 0;
