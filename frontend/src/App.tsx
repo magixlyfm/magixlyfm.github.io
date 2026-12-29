@@ -7,7 +7,7 @@ import {
 import { djEngine } from './djEngine';
 import { useCoverTint } from './coverColor';
 import { LyricsHelp } from './LyricsHelp';
-import type { LyricsAnswer, LyricsFault } from './LyricsHelp';
+import type { LyricsAnswer, LyricsNews } from './LyricsHelp';
 import { Lyrics, type SongClock } from './Lyrics';
 import { Wave, type Power } from './Wave';
 import { Swap, useDeparting } from './motion';
@@ -73,6 +73,8 @@ export default function App() {
   const [lyricsLoading, setLyricsLoading] = useState<boolean>(false);
   const [lyricsSynced, setLyricsSynced] = useState<boolean>(false);
   const [lyricsSource, setLyricsSource] = useState<string>('');
+  const [trial, setTrial] = useState<{ play: string; lines: LyricLine[] } | null>(null);
+  const lyricsNewsRef = useRef<((news: LyricsNews) => void) | null>(null);
   const [lyricsTurn, setLyricsTurn] = useState<number>(0); // other lyrics for the same song fade in like new ones
 
   // Thumbs and hearts rising from the player
@@ -291,8 +293,11 @@ export default function App() {
 
     socket.on('lyrics:ready', ({ id, changed }: { id: string; changed?: boolean }) => {
       const track = radioStateRef.current?.currentTrack;
-      if (track && track.id === id && currentTrackIdRef.current === playOf(track)) void fetchLyricsForTrack(track, true).then(() => { if (changed) setLyricsTurn(n => n + 1); });
+      if (track && track.id === id && currentTrackIdRef.current === playOf(track)) void fetchLyricsForTrack(track, true).then(() => { if (changed) { setTrial(null); setLyricsTurn(n => n + 1); } });
     });
+    socket.on('lyrics:ask', (what) => lyricsNewsRef.current?.({ kind: 'ask', ...what }));
+    socket.on('lyrics:tally', (what) => lyricsNewsRef.current?.({ kind: 'tally', ...what }));
+    socket.on('lyrics:decided', (what) => lyricsNewsRef.current?.({ kind: 'decided', ...what }));
 
     socket.on('radio:speak', ({ pool, pick }: { pool: 'whisper' | 'station'; pick: number }) => {
       if (isTunedInRef.current) djEngine.speak(pool, pick);
@@ -443,12 +448,27 @@ export default function App() {
     for (const a of ['seekbackward', 'seekforward', 'seekto', 'previoustrack', 'nexttrack'] as MediaSessionAction[]) set(a, null);
   }, [isTunedIn, onAir?.id, onAir?.title]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const reportLyrics = (kind: LyricsFault) => new Promise<LyricsAnswer>(done => {
+  // Other lyrics are first shown only here; everybody gets them when the others agree (LyricsHelp.tsx)
+  const callLyrics = (event: 'try' | 'propose', what: object = {}) => new Promise<LyricsAnswer>(done => {
     const socket = socketRef.current;
     if (!socket?.connected) { done({ state: 'later' }); return; }
     // The radio may have to ask all the databases again
-    socket.timeout(60000).emit('lyrics:report', { id: radioStateRef.current?.currentTrack?.id, kind }, (err: Error | null, answer?: LyricsAnswer) => done(err || !answer ? { state: 'later' } : answer));
+    socket.timeout(60000).emit(`lyrics:${event}`, { id: radioStateRef.current?.currentTrack?.id, ...what }, (err: Error | null, answer?: LyricsAnswer) => done(err || !answer ? { state: 'later' } : answer));
   });
+  /** Shows other lyrics on this page only: given ones, those proposed to everybody, or (null) the usual ones again. */
+  const lookAtLyrics = async (what: LyricLine[] | string | null) => {
+    const play = currentTrackIdRef.current;
+    let lines = Array.isArray(what) ? what : null;
+    if (typeof what === 'string') {
+      try {
+        const data = await (await fetch(`${serverUrl}/api/lyrics?id=${radioStateRef.current?.currentTrack?.id}&proposal=${encodeURIComponent(what)}`)).json();
+        if (data.success) lines = data.lines;
+      } catch { /* ignore */ }
+      if (!lines) return;
+    }
+    if (currentTrackIdRef.current !== play) return;
+    setTrial(lines && play ? { play, lines } : null);
+  };
 
   const handleVoteSong = (trackId: string) => socketRef.current?.emit('vote:song', trackId);
   const handleSaveServer = () => {
@@ -461,6 +481,8 @@ export default function App() {
 
   const totalSongVotes = Object.values(radioState?.songVoteCounts || {}).reduce((a, b) => a + b, 0);
   const current = radioState?.currentTrack;
+
+  const tried = trial && current && trial.play === playOf(current) ? trial.lines : null;
 
   const listeners = radioState?.listeners ?? 0;
   const listenersText = listeners === 1 ? '1 posluchač' : listeners >= 2 && listeners <= 4 ? `${listeners} posluchači` : `${listeners} posluchačů`;
@@ -492,6 +514,16 @@ export default function App() {
           {connected ? `Živě, ${listenersText}` : 'Server neodpovídá, zkontroluj adresu v nastavení'}
         </div>
         <div className="fm-tools">
+          <LyricsHelp
+            songId={current ? playOf(current) : ''}
+            shown={isTunedIn && connected && (radioState?.lyricsHelp ?? 0) >= 2 && lyrics.length > 0 && !lyricsLoading}
+            now={serverNow}
+            news={lyricsNewsRef}
+            onCall={callLyrics}
+            onVote={(key, yes) => socketRef.current?.emit('lyrics:vote', { key, yes })}
+            onLook={lookAtLyrics}
+            onSound={kind => djEngine.cue(kind)}
+          />
           <button
             type="button"
             className="fm-textbtn"
@@ -503,8 +535,7 @@ export default function App() {
       </header>
 
       <section className="fm-lyrics" aria-label="Text písničky">
-        <Lyrics songId={current ? `${playOf(current)}-${lyricsTurn}` : ''} lines={lyrics} synced={lyricsSynced} loading={lyricsLoading} source={lyricsSource} readClock={readLyricClock} />
-        <LyricsHelp songId={current ? playOf(current) : ''} shown={isTunedIn && connected && Boolean(radioState?.lyricsHelp) && lyrics.length > 0 && !lyricsLoading} onReport={reportLyrics} onSound={kind => djEngine.cue(kind)} />
+        <Lyrics songId={current ? `${playOf(current)}-${lyricsTurn}${tried ? `-${tried.length}-${tried[0]?.start}` : ''}` : ''} lines={tried || lyrics} synced={Boolean(tried) || lyricsSynced} loading={lyricsLoading} source={lyricsSource} readClock={readLyricClock} />
       </section>
 
       <section className="fm-vote">

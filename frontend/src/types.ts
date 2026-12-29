@@ -73,7 +73,7 @@ export interface RadioState {
   reactions?: Reactions;
   poll?: Poll | null;
   /** This radio can try other lyrics when somebody says they are wrong */
-  lyricsHelp?: boolean;
+  lyricsHelp?: number;
 }
 
 export interface LyricWord {
