@@ -44,16 +44,16 @@ interface RunningMix {
 }
 
 // Spoken lines stand clearly above the music
-const VOICE_GAIN = 2.4;
+const VOICE_GAIN = 1.7;
 const VOICE_DUCK = 0.13;
-const CUE_GAIN = 2.4;
-/** Radio density for the voices: loud without a harsh edge, and never over the top. Takes in up to 4. */
-const DENSE = Float32Array.from({ length: 2049 }, (_, i) => 0.9 * Math.tanh((i / 1024 - 1) * 4 * 1.25));
+const CUE_GAIN = 2;
+/** Only rounds off the loudest peaks. Pushed any harder, a deep voice turns rough. Takes in up to 4. */
+const ROUND = Float32Array.from({ length: 4097 }, (_, i) => { const x = (i / 2048 - 1) * 4, a = Math.abs(x); return a < 0.6 ? x : Math.sign(x) * (0.6 + 0.32 * Math.tanh((a - 0.6) / 0.32)); });
 const USUAL = 0.75; // where the listener's own volume of the spoken lines stands at first
 const FX_GAIN = 0.5;
 
 const BASS_OUT = -32;   // dB
-const many = (name: string, n: number) => Array.from({ length: n }, (_, i) => `${name}${i}`);
+const named = (name: string, numbers: number[]) => numbers.map(n => `${name}${n}`);
 // What this listener has heard lately, the last one at the end
 const HEARD = 'magixly-fm-heard';
 let heard: string[] = [];
@@ -73,10 +73,10 @@ const CUES = {
   undo: ['undo1', 'undo2'],
   pick: ['pick1', 'pick2'],
   near: ['near1', 'near2'],
-  thanks: ['say_nice', 'say_loveit', 'say_thanks', 'say_ohyes', ...many('say_thanks', 20).filter(n => n !== 'say_thanks12')],
-  noted: ['say_gotit', 'say_noted', ...many('say_noted', 16)],
-  back: many('say_back', 16),
-  voted: many('say_vote', 14)
+  thanks: ['say_nice', 'say_loveit', 'say_thanks', 'say_ohyes', ...named('say_thanks', [0, 1, 2, 3, 5, 6, 7, 8, 10, 11, 14, 15, 16, 18, 19])],
+  noted: ['say_gotit', 'say_noted', ...named('say_noted', [0, 1, 3, 4, 5, 6, 8, 9, 11, 12, 13, 15])],
+  back: named('say_back', [0, 1, 2, 4, 5, 6, 7, 9, 10, 11, 13, 14, 15]),
+  voted: named('say_vote', [0, 2, 3, 4, 6, 7, 8, 10, 11, 12])
 };
 export type Cue = keyof typeof CUES;
 const isSpoken = (kind: Cue) => kind === 'thanks' || kind === 'noted' || kind === 'back' || kind === 'voted';
@@ -165,10 +165,10 @@ export class MagixlyDjEngine {
     this.limiter.connect(ceiling).connect(this.masterGain);
     this.voiceBus = ctx.createGain();
     this.voiceBus.gain.value = 0.25;
-    const dense = ctx.createWaveShaper();
-    dense.curve = DENSE;
-    dense.oversample = '2x';
-    this.voiceBus.connect(dense).connect(this.limiter);
+    const round = ctx.createWaveShaper();
+    round.curve = ROUND;
+    round.oversample = '2x';
+    this.voiceBus.connect(round).connect(this.limiter);
 
     this.duckGain = ctx.createGain();
     this.duckGain.connect(this.limiter);
