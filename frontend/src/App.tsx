@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
 import { Play, Pause, Volume2, VolumeX, Minus, Plus, Settings2, ExternalLink, Music2 } from 'lucide-react';
+import { heardEnough } from './heard';
 import { djEngine, type Cue } from './djEngine';
 import { useCoverTint } from './coverColor';
 import { LyricsHelp } from './LyricsHelp';
@@ -388,17 +389,18 @@ export default function App() {
   };
 
   // What the radio may say right now: it asks for a vote only while there is one, and for a like only from those who have not said
-  const hasWordsRef = useRef(false);
-  hasWordsRef.current = lyrics.length > 0;
+  const lyricsNowRef = useRef(lyrics);
+  lyricsNowRef.current = lyrics;
   useEffect(() => djEngine.setFits(when => {
     const s = radioStateRef.current;
     const hour = new Date().getHours();
     if (when === 'day') return hour >= 6 && hour < 18;
     if (when === 'night') return hour >= 19 || hour < 5;
     if (!s) return false;
-    if (when === 'sing') return hasWordsRef.current;
+    if (when === 'sing') return lyricsNowRef.current.length > 0;
     if (when === 'likes') return (s.reactions?.likes ?? 0) > 2;
-    if (when === 'react') return Boolean(s.reactions && !s.reactions.mine && !s.poll);
+    // Nobody knows how they like a song that has only just started
+    if (when === 'react') return Boolean(s.reactions && !s.reactions.mine && !s.poll) && (serverNow() - s.startedAt) / 1000 > heardEnough(lyricsNowRef.current, s.currentTrack?.title ?? '', s.duration);
     const open = !s.chosenNext && !s.poll && s.songCandidates.length > 1;
     return open && (when === 'hope' || (!s.mySongVote && (when !== 'three' || s.songCandidates.length === 3)));
   }), []);
