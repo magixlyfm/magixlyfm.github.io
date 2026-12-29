@@ -10,9 +10,15 @@ import App from './App';
 const Admin = lazy(() => import('./Admin'));
 
 // The radio, or managing its songs at #admin. The players cannot be taken over by another page, so switching loads it anew.
-const isAdmin = () => location.hash === '#admin';
+const isAdmin = () => /^#\/?admin\/?$/i.test(location.hash);
 const admin = isAdmin();
-window.addEventListener('hashchange', () => { if (isAdmin() !== admin) location.reload(); });
+const follow = () => { if (isAdmin() !== admin) location.reload(); };
+window.addEventListener('hashchange', follow);
+window.addEventListener('popstate', follow);
+// An address changed by a script or an extension fires neither of those
+(window as unknown as { navigation?: EventTarget }).navigation?.addEventListener('currententrychange', follow);
+// A page kept in memory by the back button may have been the other one
+window.addEventListener('pageshow', follow);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
