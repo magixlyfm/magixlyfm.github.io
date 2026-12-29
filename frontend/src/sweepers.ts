@@ -10,8 +10,8 @@ export interface Sweeper {
 
 /** fx = no voice, only smooth risers and whooshes; the other pools contain spoken lines. */
 export type SweeperPool = 'fx' | 'transition' | 'whisper' | 'station'
-  /** What listeners do: the choice opens, the song changes (more energy, less, another style), it stays, it is loved. */
-  | 'poll' | 'up' | 'down' | 'new' | 'stay' | 'love';
+  /** What listeners do: the choice opens, the song changes (more energy, less, another style, the one they voted for), it stays, it is loved. */
+  | 'poll' | 'up' | 'down' | 'new' | 'next' | 'stay' | 'love';
 
 export const SWEEPERS: Record<SweeperPool, Sweeper[]> = {
   fx: [
@@ -20,6 +20,16 @@ export const SWEEPERS: Record<SweeperPool, Sweeper[]> = {
     { file: '58_FX_Whoosh_Bright.mp3', hit: 1.12, voiceEnd: 1.12 },
     { file: '59_FX_Rise_Hit.mp3', hit: 1.62, voiceEnd: 1.62 },
     { file: '65_FX_Long_Rise.mp3', hit: 2.12, voiceEnd: 2.12 },
+    { file: '97_FX_Glide.mp3', hit: 1.14, voiceEnd: 1.14 },
+    { file: '98_FX_Under.mp3', hit: 1.14, voiceEnd: 1.14 },
+    { file: '99_FX_Sweep.mp3', hit: 1.04, voiceEnd: 1.04 },
+    { file: '100_FX_Lift.mp3', hit: 1.04, voiceEnd: 1.04 },
+    { file: '101_FX_Swell.mp3', hit: 1.06, voiceEnd: 1.06 },
+    { file: '102_FX_Tide.mp3', hit: 1.44, voiceEnd: 1.44 },
+    { file: '103_FX_Horizon.mp3', hit: 1.34, voiceEnd: 1.34 },
+    { file: '104_FX_Silk.mp3', hit: 0.90, voiceEnd: 0.90 },
+    { file: '105_FX_Bloom.mp3', hit: 0.94, voiceEnd: 0.94 },
+    { file: '106_FX_Orbit.mp3', hit: 0.94, voiceEnd: 0.94 },
   ],
   transition: [
     { file: '07_Magixly_Radio_Both.mp3', hit: 1.5, voiceEnd: 2.83 },
@@ -81,30 +91,45 @@ export const SWEEPERS: Record<SweeperPool, Sweeper[]> = {
     { file: '68_Vote_Not_Feeling_It.mp3', hit: 1.19, voiceEnd: 1.91 },
     { file: '69_Vote_Time_To_Vote.mp3', hit: 0.45, voiceEnd: 2.27 },
     { file: '70_Vote_Something_Else.mp3', hit: 1.69, voiceEnd: 2.42 },
+    { file: '86_Vote_Keep_Or_Change.mp3', hit: 1.47, voiceEnd: 2.19 },
   ],
   up: [
     { file: '71_Up_Turn_Up_The_Energy.mp3', hit: 2.34, voiceEnd: 1.72 },
     { file: '72_Up_Faster_Louder.mp3', hit: 2.28, voiceEnd: 1.62 },
     { file: '73_Up_Hold_On_Tight.mp3', hit: 2.42, voiceEnd: 1.62 },
+    { file: '87_Up_Make_Some_Noise.mp3', hit: 1.99, voiceEnd: 1.29 },
+    { file: '88_Up_Here_We_Go.mp3', hit: 1.63, voiceEnd: 0.88 },
   ],
   down: [
     { file: '74_Down_Slow_It_Down.mp3', hit: 2.77, voiceEnd: 2.07 },
     { file: '75_Down_Just_Relax.mp3', hit: 3.17, voiceEnd: 2.47 },
     { file: '76_Down_Take_It_Easy.mp3', hit: 1.99, voiceEnd: 1.39 },
+    { file: '89_Down_Lights_Low.mp3', hit: 3.21, voiceEnd: 2.51 },
+    { file: '90_Down_Breathe.mp3', hit: 2.41, voiceEnd: 1.71 },
   ],
   new: [
     { file: '77_New_You_Asked_For_It.mp3', hit: 1.41, voiceEnd: 2.44 },
     { file: '78_New_Switch_It_Up.mp3', hit: 2.06, voiceEnd: 1.40 },
     { file: '79_New_Different.mp3', hit: 2.70, voiceEnd: 2.10 },
     { file: '80_New_Plot_Twist.mp3', hit: 2.03, voiceEnd: 1.33 },
+    { file: '91_New_Fresh.mp3', hit: 1.75, voiceEnd: 1.05 },
+  ],
+  next: [
+    { file: '77_New_You_Asked_For_It.mp3', hit: 1.41, voiceEnd: 2.44 },
+    { file: '88_Up_Here_We_Go.mp3', hit: 1.63, voiceEnd: 0.88 },
+    { file: '92_New_Next_One.mp3', hit: 2.22, voiceEnd: 1.52 },
   ],
   stay: [
     { file: '81_Stay_Keeping_This_One.mp3', hit: 0.33, voiceEnd: 1.26 },
     { file: '82_Stay_The_Song_Stays.mp3', hit: 0.49, voiceEnd: 1.63 },
+    { file: '93_Stay_It_Stays.mp3', hit: 0.32, voiceEnd: 0.98 },
+    { file: '94_Stay_More_Of_This.mp3', hit: 0.49, voiceEnd: 1.32 },
   ],
   love: [
     { file: '83_Love_You_Love_This.mp3', hit: 1.12, voiceEnd: 2.01 },
     { file: '84_Love_This_One_Is_A_Hit.mp3', hit: 0.86, voiceEnd: 1.94 },
     { file: '85_Love_Good_Choice.mp3', hit: 0.22, voiceEnd: 1.10 },
+    { file: '95_Love_Good_Taste.mp3', hit: 0.86, voiceEnd: 2.07 },
+    { file: '96_Love_Everybody.mp3', hit: 1.12, voiceEnd: 2.39 },
   ],
 };

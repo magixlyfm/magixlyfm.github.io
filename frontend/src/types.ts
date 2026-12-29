@@ -16,16 +16,18 @@ export interface RadioTrack {
 
 /** A way to go when people do not like the song: more energy, less, or another style. */
 export type Way = 'up' | 'down' | 'new';
+/** Or the song they have voted for already. */
+export type Choice = Way | 'next';
 
 export interface Reactions { likes: number; dislikes: number; mine: 'like' | 'dislike' | null }
 
 export interface Poll {
   until: number;
   length: number;
-  options: { id: Way; track: RadioTrack }[];
+  options: { id: Choice; track: RadioTrack }[];
   counts: Record<string, number>;
   mine: string | null;
-  result: Way | 'stay' | null;
+  result: Choice | 'stay' | null;
 }
 
 /** How to go from one song to the next (made by backend/mix.cjs). */
@@ -45,6 +47,8 @@ export interface MixPlan {
   trimIn: number;
   /** The listeners changed the song: its own transition and spoken line (`pick` 0-1 chooses which) */
   change?: Way;
+  /** It is the song they voted for */
+  asked?: boolean;
   pick?: number;
 }
 

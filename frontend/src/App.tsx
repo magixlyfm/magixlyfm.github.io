@@ -2,14 +2,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { io, Socket } from 'socket.io-client';
 import {
   Play, Pause, Volume2, VolumeX,
-  Check, Minus, Plus
+  Minus, Plus
 } from 'lucide-react';
 import { djEngine } from './djEngine';
 import { useCoverTint } from './coverColor';
 import { Lyrics, type SongClock } from './Lyrics';
 import { Wave, type Power } from './Wave';
 import { Swap, useDeparting } from './motion';
-import { ChangePoll, Floats, Reactions, type Float } from './Crowd';
+import { ChangePoll, Floats, Glide, Mark, pulse, Reactions, Roll, type Float, type Kind } from './Crowd';
 import { every } from './ticker';
 import { getInitialBackendUrl } from './serverUrl';
 import type { LyricLine, MixPlan, RadioState, RadioTrack } from './types';
@@ -51,14 +51,6 @@ function Cover({ url, serverUrl, alt = '' }: { url: string; serverUrl: string; a
   const [failedUrl, setFailedUrl] = useState<string>('');
   const src = failedUrl === url ? `${serverUrl}/api/proxy-image?url=${encodeURIComponent(url)}` : url;
   return <img src={src} alt={alt} referrerPolicy="no-referrer" onError={() => setFailedUrl(url)} />;
-}
-
-const ROLES = { sure: 'jistota', rare: 'méně známá', other: 'něco jiného' };
-
-function formatVotes(n: number): string {
-  if (n === 1) return '1 hlas';
-  if (n >= 2 && n <= 4) return `${n} hlasy`;
-  return `${n} hlasů`;
 }
 
 export default function App() {
@@ -258,7 +250,7 @@ export default function App() {
 
   useEffect(() => {
     const socket = io(serverUrl, {
-      auth: { clientId },
+      auth: { clientId, knows: 'next' },
       transports: ['websocket', 'polling']
     });
     socketRef.current = socket;
@@ -304,7 +296,11 @@ export default function App() {
     });
 
     // What listeners do together (backend/crowd.cjs)
-    socket.on('radio:reaction', ({ kind }: { kind: 'like' | 'dislike' }) => rise(kind));
+    socket.on('radio:reaction', ({ kind }: { kind: Kind }) => {
+      rise(kind);
+      pulse(kind);
+      if (isTunedInRef.current) djEngine.cue('near');
+    });
     socket.on('radio:moment', ({ event, pick }: { event: 'poll' | 'stay' | 'love'; pick: number }) => {
       if (event !== 'poll') rise('love', event === 'love' ? 14 : 6);
       if (isTunedInRef.current) djEngine.speak(event, pick);
@@ -331,6 +327,24 @@ export default function App() {
       socketRef.current = null;
     };
   }, [serverUrl, clientId]);
+
+  // Every press answers with a sound; now and then somebody even says something
+  const thankedRef = useRef<{ at: number; play: string }>({ at: 0, play: '' });
+  const react = (kind: Kind, now: Kind | null) => {
+    socketRef.current?.emit('react', kind);
+    djEngine.cue(now ?? 'undo');
+    if (!now) return;
+    pulse(now);
+    const thanked = thankedRef.current;
+    const play = radioStateRef.current?.currentTrack ? playOf(radioStateRef.current.currentTrack) : '';
+    if (play === thanked.play || Date.now() - thanked.at < 90000) return;
+    // The radio itself may have something to say to it, that comes first
+    window.setTimeout(() => {
+      if (djEngine.speaking || radioStateRef.current?.poll) return;
+      thankedRef.current = { at: Date.now(), play };
+      djEngine.cue(now === 'like' ? 'thanks' : 'noted');
+    }, 650);
+  };
 
   // Only those who listen have a say
   useEffect(() => { socketRef.current?.emit('tuned', isTunedIn); }, [isTunedIn, serverUrl]);
@@ -492,7 +506,7 @@ export default function App() {
               <span>{radioState.chosenNext.artist}</span>
             </span>
           </div>
-        ) : <ul>
+        ) : <Glide><ul>
           {candidates.map(({ item: cand, leaving }) => {
             const votes = radioState?.songVoteCounts[cand.id] || 0;
             const share = totalSongVotes > 0 ? votes / totalSongVotes : 0;
@@ -513,17 +527,17 @@ export default function App() {
                     <span>{cand.artist}</span>
                   </span>
                   <em>
-                    {isMine && <Check size={16} strokeWidth={3} aria-label="Tvůj hlas" />}
-                    {votes > 0 ? <b key={votes}>{formatVotes(votes)}</b> : cand.role && <small>{ROLES[cand.role]}</small>}
+                    <Roll n={votes} />
+                    <Mark on={isMine} />
                   </em>
                 </button>
               </li>
             );
           })}
-        </ul>}
+        </ul></Glide>}
       </section>
 
-      <ChangePoll poll={poll} song={current ? `${current.artist}, ${current.title}` : ''} now={serverNow} onChoose={id => socketRef.current?.emit('poll:choose', id)} />
+      <ChangePoll poll={poll} voted={radioState?.mySongVote} song={current ? `${current.artist}, ${current.title}` : ''} now={serverNow} onChoose={id => { djEngine.cue('pick'); socketRef.current?.emit('poll:choose', id); }} />
       <Floats items={floats} />
 
       <section className="fm-player" aria-label="Přehrávač">
@@ -536,7 +550,7 @@ export default function App() {
             </i>
             <Swap text={power === 'off' ? 'Naladit rádio' : power === 'tuning' ? 'Ladím' : 'Vypnout'} />
           </button>
-          <Reactions counts={radioState?.reactions} shown={isTunedIn && Boolean(radioState?.reactions)} onReact={kind => socketRef.current?.emit('react', kind)} />
+          <Reactions counts={radioState?.reactions} shown={isTunedIn && Boolean(radioState?.reactions)} onReact={react} />
         </div>
         <div className="fm-meta">
           <Swap as="h1" className="fm-title" text={current?.title || (connected ? 'Chystá se první písnička' : 'Rádio je offline')} />

@@ -49,6 +49,18 @@ const VOICE_DUCK = 0.2;
 const FX_GAIN = 0.5;
 
 const BASS_OUT = -32;   // dB
+/** Short sounds for what people press (public/sweepers/ui). */
+const CUES = {
+  like: ['like1', 'like2', 'like3', 'like4'],
+  dislike: ['dislike1', 'dislike2'],
+  undo: ['undo1', 'undo2'],
+  pick: ['pick1', 'pick2'],
+  near: ['near1', 'near2'],
+  thanks: ['say_nice', 'say_loveit', 'say_thanks', 'say_ohyes'],
+  noted: ['say_gotit', 'say_noted']
+};
+export type Cue = keyof typeof CUES;
+
 const pickFrom = <T,>(list: T[], pick: number): T => list[Math.min(list.length - 1, Math.floor(pick * list.length))];
 const OPEN = 20000;
 const CLOSED = 20;
@@ -211,6 +223,7 @@ export class MagixlyDjEngine {
     this.queueSweeper('fx');
     this.queueSweeper('transition');
     this.queueSweeper('whisper');
+    Object.values(CUES).flat().forEach(name => void this.loadCue(name));
   }
 
   public resume() {
@@ -549,7 +562,8 @@ export class MagixlyDjEngine {
     const mix: RunningMix = { token: this.mixToken, from, to, plan, at: plan.at, rate: 1, started: false, swapped: false, onSwap };
     this.running = mix;
     // Its spoken line has to be here in time
-    if (plan.change) this.queueSweeper(plan.change, pickFrom(SWEEPERS[plan.change], plan.pick ?? 0));
+    const pool = plan.asked ? 'next' : plan.change;
+    if (pool) this.queueSweeper(pool, pickFrom(SWEEPERS[pool], plan.pick ?? 0));
     void this.perform(mix, url, skip);
     return to;
   }
@@ -713,7 +727,43 @@ export class MagixlyDjEngine {
     this.echoDelay!.delayTime.setValueAtTime(Math.min(2.4, beat * 0.75), now);
 
     let tail: number;
-    if (plan.change === 'up') {
+    // Each kind of change has two transitions; everybody hears the same one
+    const second = plan.change !== undefined && ((plan.pick ?? 0) * 7) % 1 >= 0.5;
+    if (plan.change === 'up' && second) {
+      // First the bass leaves, then everything else rises in the echo, and the new song brings it all back
+      tail = 0.05;
+      line(out.low.gain, 0, T - 8 * beat, BASS_OUT, T - 5 * beat);
+      line(out.highpass.frequency, CLOSED, T - 4 * beat, 1500, T, true);
+      line(out.echo.gain, 0, T - 3 * beat, 0.85, T - 0.5 * beat);
+      out.echo.gain.setValueAtTime(0.85, Math.max(now + 0.01, T - 0.02));
+      out.echo.gain.linearRampToValueAtTime(0, T + 0.03);
+      line(out.fader.gain, 1, T - 0.015, 0, T + 0.02);
+      line(inc.fader.gain, 0, T - 0.02, 1, T);
+    } else if (plan.change === 'down' && second) {
+      // The old song drifts away in long echoes, the new one opens slowly like a door
+      tail = Math.max(0.4, Math.min(left, 4));
+      line(out.echo.gain, 0, T - 5 * beat, 0.8, T - beat);
+      line(out.lowpass.frequency, OPEN, T - 6 * beat, 1300, T, true);
+      fade(out.fader.gain, FADE_OUT, T - 3 * beat, T + tail * 0.6);
+      line(out.echo.gain, 0.8, Math.max(now + 0.02, T + 0.01), 0, T + tail);
+      line(inc.lowpass.frequency, 600, T - 0.02, OPEN, T + 4, true);
+      fade(inc.fader.gain, FADE_IN, T - 0.02, T + 2.5);
+    } else if (plan.change === 'new' && second) {
+      // Like turning the dial: the old station gets thin and is gone, the new one comes in thin and opens up
+      tail = 0.05;
+      line(out.highpass.frequency, CLOSED, T - 4 * beat, 900, T - beat, true);
+      line(out.lowpass.frequency, OPEN, T - 4 * beat, 1700, T - beat, true);
+      line(out.reverb.gain, 0, T - 3 * beat, 0.6, T - beat);
+      out.reverb.gain.linearRampToValueAtTime(0, T + 0.04);
+      // Its echo bridges the way to the new one
+      line(out.echo.gain, 0, T - 3 * beat, 0.8, T - beat);
+      out.echo.gain.setValueAtTime(0.8, Math.max(now + 0.01, T - 0.02));
+      out.echo.gain.linearRampToValueAtTime(0, T + 0.05);
+      line(out.fader.gain, 1, T - 0.4 * beat, 0, T + 0.01);
+      line(inc.highpass.frequency, 900, T - 0.02, CLOSED, T + 3 * beat, true);
+      line(inc.lowpass.frequency, 1700, T - 0.02, OPEN, T + 3 * beat, true);
+      line(inc.fader.gain, 0, T - 0.03, 1, T);
+    } else if (plan.change === 'up') {
       // The old song climbs away over two bars and the new one drops with full force
       tail = 0.05;
       line(out.highpass.frequency, CLOSED, T - 8 * beat, 900, T, true);
@@ -912,6 +962,48 @@ export class MagixlyDjEngine {
    * maxWait: give up when the file is not ready in time, so it never fires late into the next song.
    */
   /** The spoken line the radio's owner plays for everybody: `pick` (0 to 1) makes it the same one everywhere. */
+  private cues = new Map<string, Promise<AudioBuffer | null>>();
+  private lastCue: Partial<Record<Cue, string>> = {};
+  private nearAt = 0;
+
+  private loadCue(name: string): Promise<AudioBuffer | null> {
+    let cue = this.cues.get(name);
+    if (!cue) {
+      cue = fetch(`sweepers/ui/${name}.mp3`).then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`)))).then(d => this.ctx!.decodeAudioData(d)).catch(() => null);
+      this.cues.set(name, cue);
+    }
+    return cue;
+  }
+
+  /** Whether a spoken line or an effect is just playing. */
+  public get speaking(): boolean { return this.activeSweeper !== null; }
+
+  /** A short sound over the music, never the same one twice in a row. */
+  public async cue(kind: Cue) {
+    const ctx = this.ctx;
+    if (!ctx || !this.limiter || !this.duckGain) return;
+    if (kind === 'near') { // others press all the time in a full radio
+      if (performance.now() - this.nearAt < 1200) return;
+      this.nearAt = performance.now();
+    }
+    const list = CUES[kind].filter(n => n !== this.lastCue[kind]);
+    const name = this.lastCue[kind] = list[Math.floor(Math.random() * list.length)];
+    const asked = performance.now();
+    const buffer = await this.loadCue(name);
+    if (!buffer || performance.now() - asked > 700) return;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(this.limiter);
+    source.start();
+    source.onended = () => source.disconnect();
+    if ((kind === 'thanks' || kind === 'noted') && !this.activeSweeper) {
+      const duck = this.duckGain.gain;
+      duck.cancelScheduledValues(ctx.currentTime);
+      duck.setTargetAtTime(0.6, ctx.currentTime, 0.06);
+      duck.setTargetAtTime(1, ctx.currentTime + 0.75, 0.3);
+    }
+  }
+
   public speak(pool: SweeperPool, pick: number) {
     const list = SWEEPERS[pool];
     if (!list?.length) return;
@@ -961,7 +1053,7 @@ export class MagixlyDjEngine {
 
   /** A soft effect that lands on the change; every fourth one speaks, alternating short lines and whispers. */
   private playMixSweeper(plan: MixPlan, landAt: number) {
-    if (plan.change) { void this.playSweeper(plan.change, landAt, 2.5); return; }
+    if (plan.change) { void this.playSweeper(plan.asked ? 'next' : plan.change, landAt, 2.5); return; }
     this.transitionCount++;
     const speaks = this.transitionCount % 4 === 0;
     const pool: SweeperPool = !speaks ? 'fx' : this.transitionCount % 8 === 0 ? 'transition' : 'whisper';
