@@ -201,3 +201,19 @@
   .fm-headbtn svg { display: none; }
   .fm .fm-headbtn { padding: 0 11px; }
 }
+
+/* Frosted glass under what comes next, so it can be read over any cover */
+.fm-vote, .fm-poll {
+  margin-right: 28px;
+  padding: 16px 12px 12px;
+  border-radius: 20px;
+  background: color-mix(in oklab, var(--deep) 52%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.25);
+  backdrop-filter: blur(22px) saturate(1.25);
+  transition: background-color 1.4s ease;
+}
+.fm-vote { transition: background-color 1.4s ease, opacity 0.35s, transform 0.6s var(--ease), visibility 0s; }
+@media (max-width: 859px) {
+  .fm-vote { margin: 6px 10px 18px; padding: 14px 6px 8px; }
+  .fm-poll { margin: 0; padding: 18px 6px 8px; border-radius: 20px 20px 0 0; background: color-mix(in oklab, var(--deep) 78%, transparent); }
+}

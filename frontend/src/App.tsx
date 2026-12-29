@@ -309,8 +309,8 @@ export default function App() {
       pulse(kind);
       if (isTunedInRef.current) djEngine.cue('near');
     });
-    socket.on('radio:moment', ({ event, pick }: { event: 'poll' | 'stay' | 'love'; pick: number }) => {
-      if (event !== 'poll') rise('love', event === 'love' ? 14 : 6);
+    socket.on('radio:moment', ({ event, pick }: { event: 'poll' | 'era' | 'style' | 'stay' | 'love' | 'oops'; pick: number }) => {
+      if (event === 'stay' || event === 'love') rise('love', event === 'love' ? 14 : 6);
       if (isTunedInRef.current) djEngine.speak(event, pick);
     });
 
@@ -338,16 +338,28 @@ export default function App() {
 
   // Every press answers with a sound; now and then somebody even says something
   const thankedRef = useRef<{ at: number; play: string }>({ at: 0, play: '' });
+  const thankRef = useRef(0);
+  const backRef = useRef(0);
   const react = (kind: Kind, now: Kind | null) => {
+    window.clearTimeout(thankRef.current);
     socketRef.current?.emit('react', kind);
     djEngine.cue(now ?? 'undo');
-    if (!now) return;
+    if (!now) {
+      // A dislike by mistake: nothing happens and somebody says so. With the question open the radio answers to all.
+      if (kind !== 'dislike' || radioStateRef.current?.poll || Date.now() - backRef.current < 15000) return;
+      thankRef.current = window.setTimeout(() => {
+        if (djEngine.speaking) return;
+        backRef.current = Date.now();
+        djEngine.cue('back');
+      }, 320);
+      return;
+    }
     pulse(now);
     const thanked = thankedRef.current;
     const play = radioStateRef.current?.currentTrack ? playOf(radioStateRef.current.currentTrack) : '';
     if (play === thanked.play || Date.now() - thanked.at < 90000) return;
     // The radio itself may have something to say to it, that comes first
-    window.setTimeout(() => {
+    thankRef.current = window.setTimeout(() => {
       if (djEngine.speaking || radioStateRef.current?.poll) return;
       thankedRef.current = { at: Date.now(), play };
       djEngine.cue(now === 'like' ? 'thanks' : 'noted');

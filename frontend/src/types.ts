@@ -52,6 +52,8 @@ export interface MixPlan {
   change?: Way;
   /** It is the song they voted for */
   asked?: boolean;
+  /** Which decade or style they chose, such as era:1980 */
+  topic?: string;
   pick?: number;
 }
 

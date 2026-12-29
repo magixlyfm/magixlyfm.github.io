@@ -22,7 +22,7 @@ interface Tune {
   duration?: number;
   music?: boolean;
 }
-interface Song extends Tune { list: List; year?: number; trending?: boolean; added?: number; played?: number; taste?: 'liked' | 'disliked' }
+interface Song extends Tune { list: List; year?: number; trending?: boolean; added?: number; played?: number; taste?: 'liked' | 'disliked'; known?: string; style?: string; energy?: number }
 interface Found extends Tune { id: string; duration: number; album?: string; otherVersion?: string; played?: number }
 interface Queued extends Tune { uid: number; state: 'loading' | 'ready' | 'failed'; error?: string; now?: boolean; other?: boolean; duration: number }
 
@@ -46,6 +46,13 @@ interface Notice { text: string; kind?: 'bad' | 'warn'; undo?: () => void }
 const PAGE = 60;
 const SOURCES: [Source, string][] = [['music', 'YT Music'], ['youtube', 'YouTube']];
 const SORTS: [Sort, string][] = [['fits', 'Co se teď hodí'], ['added', 'Naposledy přidané'], ['name', 'Podle interpreta'], ['played', 'Naposledy hrané'], ['year', 'Od nejnovějších']];
+/** What the list can be narrowed down by. */
+const FACETS: { id: string; all: string; of: (s: Song) => string | undefined; options: [string, string][] }[] = [
+  { id: 'known', all: 'Známé i neznámé', of: s => s.known, options: [['hit', 'Velké hity'], ['known', 'Známé'], ['gem', 'Méně známé']] },
+  { id: 'era', all: 'Všechny roky', of: s => (s.year ? String(s.year < 1980 ? 1970 : Math.min(2020, Math.floor(s.year / 10) * 10)) : undefined), options: [['2020', '2020 a novější'], ['2010', '2010 až 2019'], ['2000', '2000 až 2009'], ['1990', '90. léta'], ['1980', '80. léta'], ['1970', 'Starší než 1980']] },
+  { id: 'style', all: 'Všechny žánry', of: s => s.style, options: [['pop', 'Pop'], ['dance', 'Taneční'], ['synth', 'Synth a italo'], ['rock', 'Rock a indie'], ['rap', 'Rap a R&B'], ['phonk', 'Phonk'], ['cz', 'České a slovenské']] },
+  { id: 'energy', all: 'Klidné i živé', of: s => (s.energy === undefined ? undefined : s.energy < 47 ? 'low' : s.energy < 58 ? 'mid' : 'high'), options: [['low', 'Klidné'], ['mid', 'Tak akorát'], ['high', 'Energické']] }
+];
 const SOURCE = 'magixly-fm-admin-source';
 const readSource = (): Source => { try { return localStorage.getItem(SOURCE) === 'youtube' ? 'youtube' : 'music'; } catch { return 'music'; } };
 const server = getInitialBackendUrl();
@@ -298,6 +305,7 @@ function Studio({ onSignedOut }: { onSignedOut: () => void }) {
   const [removed, setRemoved] = useState<Song[]>([]);
   const [filter, setFilter] = useState<Filter>('all');
   const [sort, setSort] = useState<Sort>('fits');
+  const [narrow, setNarrow] = useState<Record<string, string>>({});
   const [fits, setFits] = useState<{ on?: string; fits: Record<string, number> }>({ fits: {} }); // 0-100: how well a song would follow now
   const [query, setQuery] = useState('');
   const [shown, setShown] = useState(PAGE);
@@ -407,8 +415,11 @@ function Studio({ onSignedOut }: { onSignedOut: () => void }) {
     const byName = (a: Song, b: Song) => a.artist.localeCompare(b.artist, 'cs') || a.title.localeCompare(b.title, 'cs');
     const favourite = (s: Song) => (s.list === 'favorite' ? 0 : 1);
     const fit = (s: Song) => fits.fits[s.key] || 0;
+    // Songs of another age never follow by themselves: among those, a similar style and energy come first
+    const on = (library || []).find(s => s.key === fits.on);
+    const near = (s: Song) => (on ? (s.style && s.style === on.style ? 1 : 0) - Math.abs((s.energy ?? 50) - (on.energy ?? 50)) / 15 : 0);
     const orders: Record<Sort, (a: Song, b: Song) => number> = {
-      fits: (a, b) => fit(b) - fit(a) || favourite(a) - favourite(b) || byName(a, b),
+      fits: (a, b) => fit(b) - fit(a) || near(b) - near(a) || favourite(a) - favourite(b) || byName(a, b),
       added: (a, b) => (b.added || 0) - (a.added || 0) || favourite(a) - favourite(b) || byName(a, b),
       name: byName,
       played: (a, b) => (b.played || 0) - (a.played || 0) || byName(a, b),
@@ -421,8 +432,21 @@ function Studio({ onSignedOut }: { onSignedOut: () => void }) {
     const words = isLink ? [] : plain(q).split(/\s+/).filter(Boolean);
     const matches = (text: string) => words.every(w => text.includes(w));
     if (filter === 'removed') return removed.filter(s => matches(plain(`${s.artist} ${s.title}`)));
-    return indexed.filter(x => (filter === 'all' || x.s.list === filter) && matches(x.text)).map(x => x.s);
-  }, [indexed, removed, filter, q, isLink]);
+    return indexed.filter(x => (filter === 'all' || x.s.list === filter) && matches(x.text) && FACETS.every(f => !narrow[f.id] || f.of(x.s) === narrow[f.id])).map(x => x.s);
+  }, [indexed, removed, filter, q, isLink, narrow]);
+  // How many songs each choice would leave, with the other choices kept. An older radio does not send everything.
+  const facets = useMemo(() => FACETS.map(f => {
+    const n: Record<string, number> = {};
+    let known = false;
+    for (const { s } of indexed) {
+      const v = f.of(s);
+      if (!v) continue;
+      known = true;
+      if ((filter === 'all' || s.list === filter) && FACETS.every(o => o === f || !narrow[o.id] || o.of(s) === narrow[o.id])) n[v] = (n[v] || 0) + 1;
+    }
+    return { ...f, n, known };
+  }).filter(f => f.known), [indexed, filter, narrow]);
+  const narrowed = Object.values(narrow).some(Boolean);
 
   // ── What can be done ──
   const act = async (key: string, work: () => Promise<void>) => {
@@ -633,13 +657,29 @@ function Studio({ onSignedOut }: { onSignedOut: () => void }) {
                 </label>
               )}
             </div>
+            {library && filter !== 'removed' && (
+              <div className="ad-facets" role="group" aria-label="Zúžit výběr">
+                {facets.map(f => (
+                  <label key={f.id} data-on={Boolean(narrow[f.id]) || undefined}>
+                    <select aria-label={f.all} value={narrow[f.id] || ''} onChange={e => { const v = e.target.value; setNarrow(o => ({ ...o, [f.id]: v })); setShown(PAGE); }}>
+                      <option value="">{f.all}</option>
+                      {f.options.filter(([v]) => f.n[v] || narrow[f.id] === v).map(([v, name]) => <option key={v} value={v}>{name} ({count(f.n[v] || 0)})</option>)}
+                    </select>
+                    <span aria-hidden>{f.options.find(([v]) => v === narrow[f.id])?.[1] || f.all}</span>
+                    <ChevronDown size={16} aria-hidden />
+                  </label>
+                ))}
+                {narrowed && <button type="button" onClick={() => { setNarrow({}); setShown(PAGE); }}><X size={16} aria-hidden /> Zrušit výběr</button>}
+                {narrowed && <p role="status" key={visible.length}>{count(visible.length)} {visible.length === 1 ? 'písnička' : visible.length > 1 && visible.length < 5 ? 'písničky' : 'písniček'}</p>}
+              </div>
+            )}
             {library && sort === 'fits' && fits.on && filter !== 'removed' && !q && current && (
-              <p className="ad-after">Nahoře je, co by se hodilo po písničce <b>{(last || current).title}</b>.</p>
+              <p className="ad-after">{visible.length > 0 && (fits.fits[visible[0].key] || 0) < 25 ? <>Po písničce <b>{(last || current).title}</b> z toho nic přímo nesedí. Nahoře je to nejbližší.</> : <>Nahoře je, co by se hodilo po písničce <b>{(last || current).title}</b>.</>}</p>
             )}
             {!library ? <p>{notice?.kind === 'bad' ? '' : 'Načítám písničky…'}</p> : visible.length === 0 ? (
-              <p>{q ? 'Uložená tu taková není.' : filter === 'removed' ? 'Nic odebraného tu není.' : 'Zatím tu nic není.'}</p>
+              <p>{q ? 'Uložená tu taková není.' : filter === 'removed' ? 'Nic odebraného tu není.' : narrowed ? 'Takovou písničku tu nemáš. Zkus některý výběr zrušit.' : 'Zatím tu nic není.'}</p>
             ) : (
-              <ul key={`${filter}${sort}${sort === 'fits' ? fits.on : ''}`}>
+              <ul key={`${filter}${sort}${Object.values(narrow).join()}${sort === 'fits' ? fits.on : ''}`}>
                 {visible.slice(0, limit).map(s => filter === 'removed' ? (
                   <li key={s.key} className="ad-row">
                     <Cover url={s.coverUrl} />
