@@ -10,6 +10,7 @@ export type DeckId = 'A' | 'B';
 
 interface Deck {
   el: HTMLAudioElement;
+  url: string;          // the song's address, also when it plays from memory
   trim: GainNode;       // evens out the loudness of songs
   low: BiquadFilterNode;
   highpass: BiquadFilterNode;
@@ -50,6 +51,11 @@ const BASS_OUT = -32;   // dB
 const OPEN = 20000;
 const CLOSED = 20;
 
+// Phones: a slower processor and a connection that comes and goes
+const PHONE = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+const KEEP_SONGS = 3;   // whole songs held in memory, about 4 MB each
+const NEAR = 0.35;      // seconds from the live broadcast that a slightly different speed can make up for
+
 const sleep = (ms: number) => new Promise<void>(resolve => window.setTimeout(resolve, ms));
 const curve = (fn: (x: number) => number) => Float32Array.from({ length: 65 }, (_, i) => fn(i / 64));
 const FADE_IN = curve(x => Math.sin(x * Math.PI / 2));
@@ -69,6 +75,15 @@ export class MagixlyDjEngine {
   private mixToken = 0;
   private glideTimer = 0;
   private upNext = '';
+  private songs = new Map<string, string>();   // address -> the whole song in memory
+  private fetching: { url: string; done: Promise<void>; stop: AbortController } | null = null;
+  private live0: ((url: string) => number | null) | null = null;
+  private drifts: number[] = [];
+  private jumpedAt = 0;
+  private jumps = 0;
+  private seekCost = 0.15;
+  private jumping = false;
+  private correcting = false;
   private echoDelay: DelayNode | null = null;
   private duckGain: GainNode | null = null;
   private limiter: DynamicsCompressorNode | null = null;
@@ -86,7 +101,7 @@ export class MagixlyDjEngine {
     if (this.ctx) return;
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     // Larger buffers: the shortest ones crackle whenever the computer is busy with something else for a moment
-    const ctx = new AudioCtx({ latencyHint: 'playback' });
+    const ctx = new AudioCtx({ latencyHint: PHONE ? 0.2 : 'playback' });
     this.ctx = ctx;
 
     // decks + effects -> duck (lowered under speech) -> limiter -> volume -> speakers
@@ -132,7 +147,7 @@ export class MagixlyDjEngine {
 
     // Large room
     const room = ctx.createConvolver();
-    const impulse = ctx.createBuffer(2, Math.round(ctx.sampleRate * 3), ctx.sampleRate);
+    const impulse = ctx.createBuffer(2, Math.round(ctx.sampleRate * (PHONE ? 1.6 : 3)), ctx.sampleRate);
     for (let ch = 0; ch < 2; ch++) {
       const data = impulse.getChannelData(ch);
       let smooth = 0;
@@ -159,6 +174,7 @@ export class MagixlyDjEngine {
       };
       const deck: Deck = {
         el,
+        url: '',
         trim: ctx.createGain(),
         low: filter('lowshelf', 220),
         highpass: filter('highpass', CLOSED),
@@ -184,6 +200,10 @@ export class MagixlyDjEngine {
     };
     this.decks = { A: makeDeck(deckA, true), B: makeDeck(deckB, false) };
 
+    window.setInterval(() => this.keepLive(), 500);
+    // A phone call or a locked screen can stop the sound system
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && !this.decks![this.live].el.paused) this.resume(); });
+
     this.queueSweeper('station');
     this.queueSweeper('fx');
     this.queueSweeper('transition');
@@ -191,7 +211,7 @@ export class MagixlyDjEngine {
   }
 
   public resume() {
-    if (this.ctx && this.ctx.state === 'suspended') {
+    if (this.ctx && this.ctx.state !== 'running' && this.ctx.state !== 'closed') {
       this.ctx.resume().catch(() => {});
     }
   }
@@ -222,7 +242,7 @@ export class MagixlyDjEngine {
     deck.envelope = null;
     const start = Math.max(0, from);
     try {
-      const res = await fetch(deck.el.src.replace('/stream?', '/envelope?') + `&from=${start.toFixed(3)}&length=${length.toFixed(1)}`);
+      const res = await fetch(deck.url.replace('/stream?', '/envelope?') + `&from=${start.toFixed(3)}&length=${length.toFixed(1)}`);
       if (res.ok) deck.envelope = { from: start, data: new Uint8Array(await res.arrayBuffer()) };
     } catch { /* the browser's own clock has to do */ }
   }
@@ -302,21 +322,181 @@ export class MagixlyDjEngine {
     this.resetDeck(this.decks[id === 'A' ? 'B' : 'A'], 0);
   }
 
-  /** Loads the likely next song into the free deck, so the change can start at once. */
+  /** Where the broadcast is right now in the song at a given address, or null when that is not known. */
+  public followLive(position: (url: string) => number | null) {
+    this.live0 = position;
+  }
+
+  /** Puts a song on a deck, from memory when it is there. */
+  private put(deck: Deck, url: string) {
+    const src = this.songs.get(url) ?? url;
+    if (deck.url === url && (deck.el.src === src || deck.el.readyState >= 3)) return;
+    deck.url = url;
+    deck.el.preload = 'auto';
+    deck.el.src = src;
+    deck.el.load();
+  }
+
+  /** Tunes in: starts the song on air and joins it where the broadcast is. */
+  public tune(id: DeckId, url: string, gain: number) {
+    if (!this.decks) return;
+    const deck = this.decks[id];
+    this.decks[id === 'A' ? 'B' : 'A'].el.pause();
+    this.setActiveDeckInstant(id, gain);
+    this.put(deck, url);
+    this.restartDrift();
+    const join = () => {
+      const at = this.live0?.(url);
+      if (deck.url === url && at && at > 1) deck.el.currentTime = Math.min(at + this.seekCost, Math.max(0, (deck.el.duration || Infinity) - 0.5));
+    };
+    if (deck.el.readyState >= 1) join(); else deck.el.addEventListener('loadedmetadata', join, { once: true });
+    deck.el.play().catch(() => {});
+  }
+
+  private restartDrift() {
+    this.drifts = [];
+    this.jumps = 0;
+    this.jumpedAt = 0;
+    this.correcting = false;
+  }
+
+  /**
+   * Keeps every listener at the same moment of the song. Loading takes a phone a second or more and a weak signal
+   * adds pauses; without this it would stay behind for good. Small differences are made up by playing up to 0.8 %
+   * faster or slower, which nobody hears, larger ones by a short jump.
+   */
+  private keepLive() {
+    if (!this.decks || !this.ctx || this.running || this.jumping) return;
+    const deck = this.decks[this.live];
+    const { el } = deck;
+    if (el.paused || el.ended) return;
+    if (el.seeking || el.readyState < 3) {
+      this.drifts = [];
+      this.rescue(deck);
+      return;
+    }
+    const target = this.live0?.(deck.url);
+    if (target == null || target < 0.5 || target > (el.duration || Infinity) - 3) return;
+    this.drifts.push(el.currentTime - this.getOutputLatency() - target);
+    if (this.drifts.length < 3) return;
+    if (this.drifts.length > 5) this.drifts.shift();
+    const off = [...this.drifts].sort((a, b) => a - b)[this.drifts.length >> 1];
+
+    if (Math.abs(off) > NEAR) {
+      // The first jumps come right after tuning in; later ones are kept apart
+      if (performance.now() - this.jumpedAt < (this.jumps < 3 ? 1500 : 10000)) return;
+      if (this.jumpedAt && performance.now() - this.jumpedAt < 4000) this.seekCost = Math.max(0, Math.min(1.5, this.seekCost - off));
+      const to = el.currentTime - off + this.seekCost;
+      for (let i = 0; i < el.buffered.length; i++) {
+        if (el.buffered.start(i) <= to && el.buffered.end(i) > to + 1) { void this.jump(deck, off); break; }
+      }
+      return;
+    }
+    // The new song is still returning to its own tempo
+    if (this.glideTimer) return;
+    if (Math.abs(off) < (this.correcting ? 0.015 : 0.05)) {
+      if (el.playbackRate !== 1) el.playbackRate = 1;
+      this.correcting = false;
+      return;
+    }
+    this.correcting = true;
+    const rate = 1 - Math.sign(off) * Math.max(0.003, Math.min(0.008, Math.abs(off) / 15));
+    if (Math.sign(rate - 1) !== Math.sign(el.playbackRate - 1) || Math.abs(rate - el.playbackRate) > 0.002) {
+      el.preservesPitch = false;
+      el.playbackRate = rate;
+    }
+  }
+
+  private async jump(deck: Deck, off: number) {
+    this.jumping = true;
+    this.jumps++;
+    this.stopGlide();
+    const { gain } = deck.fader;
+    const token = this.mixToken;
+    gain.setTargetAtTime(0, this.ctx!.currentTime, 0.02);
+    await sleep(90);
+    if (token === this.mixToken && !this.running) {
+      const { el } = deck;
+      const landed = new Promise<void>(r => el.addEventListener('seeked', () => r(), { once: true }));
+      el.playbackRate = 1;
+      el.currentTime = Math.max(0, el.currentTime - off + this.seekCost);
+      await Promise.race([landed, sleep(2000)]);
+    }
+    if (token === this.mixToken && !this.running) gain.setTargetAtTime(1, this.ctx!.currentTime, 0.03);
+    this.jumpedAt = performance.now();
+    this.drifts = [];
+    this.correcting = false;
+    this.jumping = false;
+  }
+
+  /** The connection stopped in the middle of a song that has meanwhile arrived whole: go on from memory. */
+  private rescue(deck: Deck) {
+    const whole = this.songs.get(deck.url);
+    if (!whole || deck.el.src === whole) return;
+    this.tune(this.live, deck.url, deck.trim.gain.value);
+  }
+
+  /**
+   * Fetches the likely next song whole and puts it on the free deck. A song in memory can't be interrupted
+   * by a weak signal, and the change can start at once.
+   */
   public preload(url: string) {
     this.upNext = url;
     if (!this.decks || this.running) return;
-    const el = this.decks[this.live === 'A' ? 'B' : 'A'].el;
-    if (!el.paused || el.src === url) return;
-    el.preload = 'auto';
-    el.src = url;
-    el.load();
+    const deck = this.decks[this.live === 'A' ? 'B' : 'A'];
+    if (!deck.el.paused) return;
+    if (this.songs.has(url)) { this.put(deck, url); return; }
+    if (this.fetching?.url === url) return;
+    void this.fetchSong(url).then(() => {
+      if (this.upNext === url && !this.running && deck.el.paused && this.decks![this.live] !== deck && this.songs.has(url)) this.put(deck, url);
+    });
+  }
+
+  private fetchSong(url: string): Promise<void> {
+    this.fetching?.stop.abort();
+    const stop = new AbortController();
+    const run = async () => {
+      // The song that is playing goes first
+      const playing = this.decks![this.live].el;
+      const ahead = () => {
+        if (playing.paused || playing.src.startsWith('blob:')) return true;
+        for (let i = 0; i < playing.buffered.length; i++) {
+          if (playing.buffered.start(i) <= playing.currentTime && playing.buffered.end(i) > Math.min(playing.currentTime + 20, (playing.duration || Infinity) - 1)) return true;
+        }
+        return false;
+      };
+      for (let i = 0; i < 40 && !ahead(); i++) await sleep(500);
+      for (let attempt = 0; attempt < 4 && !stop.signal.aborted; attempt++) {
+        try {
+          const res = await fetch(url, { signal: stop.signal });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const blob = await res.blob();
+          if (stop.signal.aborted) return;
+          this.songs.set(url, URL.createObjectURL(blob));
+          const used = Object.values(this.decks!).map(d => d.url);
+          for (const [key, src] of this.songs) {
+            if (this.songs.size <= KEEP_SONGS) break;
+            if (key !== url && !used.includes(key)) { URL.revokeObjectURL(src); this.songs.delete(key); }
+          }
+          return;
+        } catch { if (!stop.signal.aborted) await sleep(1500 * (attempt + 1)); }
+      }
+    };
+    const job = { url, stop, done: run().finally(() => { if (this.fetching === job) this.fetching = null; }) };
+    this.fetching = job;
+    return job.done;
   }
 
   public cancelMix() {
     this.mixToken++;
     this.running = null;
+    this.stopGlide();
+    this.restartDrift();
+  }
+
+  private stopGlide() {
     window.clearInterval(this.glideTimer);
+    this.glideTimer = 0;
   }
 
   /**
@@ -329,7 +509,7 @@ export class MagixlyDjEngine {
 
     // Skipped while this very song is already coming in: just finish on the next bar
     const before = this.running;
-    if (before && !before.swapped && before.started && this.decks[before.to].el.src === url) {
+    if (before && !before.swapped && before.started && this.decks[before.to].url === url) {
       const el = this.decks[before.from].el;
       const at = before.plan.bars.find(b => b > el.currentTime + 0.35);
       if (at !== undefined && at < before.at) {
@@ -365,10 +545,14 @@ export class MagixlyDjEngine {
     if (!inc.el.paused) await sleep(70);
     if (!alive()) return;
     inc.el.pause();
-    if (inc.el.src !== url) {
-      inc.el.src = url;
-      inc.el.load();
+    // Nearly here as a whole? Wait for it as long as there is time, otherwise play it while it arrives
+    if (this.fetching?.url === url && !skip) {
+      const spare = plan.at - out.el.currentTime - plan.beats * plan.outBeat - 3.5;
+      if (spare > 0) await Promise.race([this.fetching.done, sleep(spare * 1000)]);
+      if (!alive()) return;
     }
+    if (!this.songs.has(url)) this.fetching?.stop.abort();
+    this.put(inc, url);
     const deadline = performance.now() + 15000;
     while (inc.el.readyState < 2 && performance.now() < deadline) {
       await sleep(20);
@@ -505,7 +689,7 @@ export class MagixlyDjEngine {
       this.resetDeck(out, 0);
       this.running = null;
       this.glideToNormal(inc.el);
-      if (this.upNext && this.upNext !== inc.el.src) this.preload(this.upNext);
+      if (this.upNext && this.upNext !== inc.url) this.preload(this.upNext);
     }, Math.max(0, (T + tail - ctx.currentTime) * 1000 + 150));
   }
 
@@ -518,14 +702,18 @@ export class MagixlyDjEngine {
     const begun = performance.now();
     let set = mix.rate;
     let changed = 0;
+    let turn = 0;
     while (mix.token === this.mixToken && this.running === mix && !out.el.paused) {
       await sleep(40);
       if (mix.token !== this.mixToken || (mix.swapped && mix.plan.beats === 0)) break;
       if (inc.el.seeking || inc.el.readyState < 3 || inc.el.currentTime === 0) { recent.length = 0; continue; }
       const before = inc.lags.length;
-      this.listen(out);
+      // Listening is work, so once both positions are known it is only checked now and then, one deck at a time
+      turn++;
+      const every = PHONE ? 10 : 4;
+      if (out.lags.length < 9 || turn % every === 0) this.listen(out);
       // A freshly started deck needs a moment before there is enough to hear
-      if (performance.now() - begun > 650) this.listen(inc);
+      if (performance.now() - begun > 650 && (inc.lags.length < 9 || turn % every === every >> 1)) this.listen(inc);
       if (before === 0 && inc.lags.length > 0) recent.length = 0;
       const wanted = mix.plan.swapIn + (out.el.currentTime + out.lag - mix.at) / outRate * mix.rate;
       recent.push(inc.el.currentTime + inc.lag - wanted);
@@ -551,12 +739,12 @@ export class MagixlyDjEngine {
 
   /** Slowly returns the new song to its own tempo. */
   private glideToNormal(el: HTMLAudioElement) {
-    window.clearInterval(this.glideTimer);
+    this.stopGlide();
     this.glideTimer = window.setInterval(() => {
       const off = el.playbackRate - 1;
       if (Math.abs(off) <= 0.0015) {
         el.playbackRate = 1;
-        window.clearInterval(this.glideTimer);
+        this.stopGlide();
       } else {
         el.playbackRate -= Math.sign(off) * 0.0015;
       }
@@ -685,7 +873,7 @@ export class MagixlyDjEngine {
     const out = Number((this.ctx as AudioContext & { outputLatency?: number }).outputLatency || 0);
     const total = base + out;
     if (!Number.isFinite(total) || total < 0) return 0;
-    return Math.min(0.45, total);
+    return Math.min(0.6, total);
   }
 }
 

@@ -84,6 +84,27 @@ export default function App() {
   const radioStateRef = useRef<RadioState | null>(null);
   radioStateRef.current = radioState;
   const serverClockOffsetRef = useRef<number>(0);
+  const clockRef = useRef<{ trip: number; at: number } | null>(null);
+  const serverNow = () => Date.now() + serverClockOffsetRef.current;
+
+  /** Compares this device's clock with the radio's. The quickest answer is the most exact one. */
+  const compareClocks = async (times: number) => {
+    for (let i = 0; i < times; i++) {
+      try {
+        const sent = performance.now();
+        const res = await fetch(`${serverUrl}/api/state`, { cache: 'no-store' });
+        const trip = performance.now() - sent;
+        const now = Date.now();
+        const state = await res.json();
+        const known = clockRef.current;
+        if (state.serverNow && (!known || trip <= known.trip * 1.3 || performance.now() - known.at > 300000)) {
+          serverClockOffsetRef.current = state.serverNow + trip / 2 - now;
+          clockRef.current = { trip, at: performance.now() };
+        }
+      } catch { /* the next one */ }
+      if (i < times - 1) await new Promise(r => setTimeout(r, 250));
+    }
+  };
   const lyricOffsetRef = useRef<number>(lyricOffset);
   lyricOffsetRef.current = lyricOffset;
 
@@ -130,33 +151,17 @@ export default function App() {
     }
   };
 
-  const loadTrackOnActiveDeck = (track: RadioTrack, offsetSec = 0) => {
+  /** Starts the song on air; the decks then keep to the live position by themselves. */
+  const tuneToLive = (track: RadioTrack) => {
     if (!deckARef.current || !deckBRef.current) return;
     djEngine.init(deckARef.current, deckBRef.current);
     djEngine.resume();
-
-    const deckEl = getActiveDeckEl();
-    const otherEl = getInactiveDeckEl();
-    if (!deckEl) return;
-
-    otherEl?.pause();
-    djEngine.setActiveDeckInstant(activeDeckRef.current, track.gain ?? 1);
-    deckEl.src = streamUrl(serverUrl, track.id);
-    deckEl.load();
-    const trySeek = () => {
-      if (offsetSec > 1 && Number.isFinite(offsetSec)) {
-        try {
-          if (deckEl.seekable && deckEl.seekable.length > 0) {
-            const maxSeek = deckEl.seekable.end(deckEl.seekable.length - 1);
-            deckEl.currentTime = Math.min(offsetSec, Math.max(0, maxSeek - 0.5));
-          } else {
-            deckEl.currentTime = offsetSec;
-          }
-        } catch { /* ignore */ }
-      }
-    };
-    deckEl.addEventListener('loadedmetadata', trySeek, { once: true });
-    deckEl.play().catch(() => {});
+    djEngine.followLive(url => {
+      const state = radioStateRef.current;
+      if (!state?.currentTrack || url !== streamUrl(serverUrl, state.currentTrack.id)) return null;
+      return (serverNow() - state.startedAt) / 1000;
+    });
+    djEngine.tune(activeDeckRef.current, streamUrl(serverUrl, track.id), track.gain ?? 1);
   };
 
   /** Mixes the next song in. The page switches to it at the moment it takes over (at once after a skip). */
@@ -189,12 +194,18 @@ export default function App() {
     });
     socketRef.current = socket;
 
+    clockRef.current = null;
+    void compareClocks(4);
+    const clockTimer = window.setInterval(() => void compareClocks(2), 60000);
+    const woken = () => { if (!document.hidden) { if (clockRef.current) clockRef.current.at = -Infinity; void compareClocks(3); } };
+    document.addEventListener('visibilitychange', woken);
+
     socket.on('connect', () => setConnected(true));
     socket.on('disconnect', () => setConnected(false));
     socket.on('connect_error', () => setConnected(false));
 
     socket.on('radio:state', (state: RadioState) => {
-      if (state.serverNow) {
+      if (state.serverNow && !clockRef.current) {
         serverClockOffsetRef.current = state.serverNow - Date.now();
       }
       const track = state.currentTrack;
@@ -207,7 +218,8 @@ export default function App() {
         // The change was missed (the radio was restarted or the connection dropped): join the song on air
         if (mixTrackRef.current !== track.id) {
           waitingForSwapRef.current = false;
-          loadTrackOnActiveDeck(track, Math.max(0, (Date.now() + serverClockOffsetRef.current - state.startedAt) / 1000));
+          radioStateRef.current = state;
+          tuneToLive(track);
         }
       }
       showState(state);
@@ -236,6 +248,8 @@ export default function App() {
     });
 
     return () => {
+      clearInterval(clockTimer);
+      document.removeEventListener('visibilitychange', woken);
       socket.disconnect();
       socketRef.current = null;
     };
@@ -258,7 +272,7 @@ export default function App() {
       return { time: Math.max(0, el.currentTime - latencyRef.current), rate: runs ? el.playbackRate || 1 : 0 };
     }
     if (!state) return { time: 0, rate: 0 };
-    return { time: Math.max(0, Math.min(state.duration, (Date.now() + serverClockOffsetRef.current - state.startedAt) / 1000)), rate: 1 };
+    return { time: Math.max(0, Math.min(state.duration, (serverNow() - state.startedAt) / 1000)), rate: 1 };
   }, []);
   const readLyricClock = useCallback((): SongClock => {
     const clock = readPosition();
@@ -276,8 +290,8 @@ export default function App() {
       if (heldStateRef.current) showState(heldStateRef.current);
       setIsTunedIn(false);
     } else {
-      const liveOffset = Math.max(0, (Date.now() + serverClockOffsetRef.current - radioState.startedAt) / 1000);
-      loadTrackOnActiveDeck(radioState.currentTrack, liveOffset);
+      tuneToLive(radioState.currentTrack);
+      if (radioState.nextTrack) djEngine.preload(streamUrl(serverUrl, radioState.nextTrack.id));
       void djEngine.playSweeper('station');
       setIsTunedIn(true);
     }

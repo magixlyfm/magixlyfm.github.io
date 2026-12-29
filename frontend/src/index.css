@@ -132,7 +132,7 @@ html, body, #root {
 }
 
 /* GPU compositor layer strictly on active line tokens for locked 120fps */
-.lyric-stage .lyric-line { will-change: transform; }
+.lyric-stage .lyric-line { will-change: transform; contain: layout style; }
 .lyric-line:is(.lyric-active, .lyric-near) :is(.syl-wrap, .letter-group, .letter-wrap, .spicy-dot) {
   will-change: transform;
   backface-visibility: hidden;
@@ -383,20 +383,20 @@ html, body, #root {
               box-shadow 0.48s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.lyric-line:has(.lyric-bg-subrow) {
+.lyric-line.lyric-has-bg {
   opacity: 1 !important;
 }
-.lyric-line:has(.lyric-bg-subrow) .lyric-main-text {
+.lyric-line.lyric-has-bg .lyric-main-text {
   opacity: 0.44;
   transition: opacity 0.58s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.lyric-line:has(.lyric-bg-subrow).lyric-active .lyric-main-text {
+.lyric-line.lyric-has-bg.lyric-active .lyric-main-text {
   opacity: 1;
 }
-.lyric-line:has(.lyric-bg-subrow).lyric-focus:not(.lyric-active):not(.lyric-past) .lyric-main-text {
+.lyric-line.lyric-has-bg.lyric-focus:not(.lyric-active):not(.lyric-past) .lyric-main-text {
   opacity: 0.64;
 }
-.lyric-line:has(.lyric-bg-subrow) .lyric-bg-subrow {
+.lyric-line.lyric-has-bg .lyric-bg-subrow {
   opacity: 0.38;
   transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }

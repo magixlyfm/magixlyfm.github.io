@@ -582,7 +582,7 @@ export const Lyrics = memo(function Lyrics({ songId, lines: given, synced, loadi
           <div
             key={i}
             id={`fm-line-${i}`}
-            className={`lyric-line${isDots(line) ? ' dot-line' : ''}${duet ? ' lyric-duet' : ''}${line.isBG ? ' lyric-bg' : ''}`}
+            className={`lyric-line${isDots(line) ? ' dot-line' : ''}${duet ? ' lyric-duet' : ''}${line.isBG ? ' lyric-bg' : ''}${line.words?.length && line.bgWords?.length ? ' lyric-has-bg' : ''}`}
           >
             {isDots(line) ? (
               <div className="dot-group">{(line.words?.length ? line.words : [0, 1, 2]).map((_, d) => <span key={d} className="spicy-dot" />)}</div>
