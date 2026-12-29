@@ -28,6 +28,8 @@ interface LyricsProps {
 }
 
 type CachedWord = { el: HTMLElement; isHeld: boolean; isPart: boolean; letters: HTMLElement[] };
+/** The whole way of a gliding line, worked out ahead: where it is and how fast at every 1/60 s since `from`. */
+type Path = { from: number; at: number[]; speed: number[] };
 type CachedLine = {
   el: HTMLElement;
   dots: HTMLElement[];
@@ -37,8 +39,8 @@ type CachedLine = {
   end: number;
   top: number;
   height: number;
-  y: Spring;       // where the line is heading; its position is the one at `setOff`
-  setOff: number;
+  goal: number;     // where the line is heading
+  path: Path | null;
   glide: Animation | null;
   near: boolean;
   state: string;
@@ -222,7 +224,7 @@ const QUICK = 0.13;   // anything shorter would light up in one blink
  * The databases cut words into scraps: a lone comma, a space, "re|al|ly" with 0.04 s each. Such a scrap lights up
  * at once and then waits for the next one. Here scraps join the word they belong to and every word gets time to fill.
  */
-function smoothWords(words: LyricWord[] | undefined): LyricWord[] | undefined {
+function smoothWords(words: LyricWord[] | undefined, nextLine = Infinity): LyricWord[] | undefined {
   if (!words?.length) return words;
   const list: LyricWord[] = [];
   let lead = '';
@@ -257,6 +259,8 @@ function smoothWords(words: LyricWord[] | undefined): LyricWord[] | undefined {
     const next = list[i + 1];
     let end = w.end;
     if (next && next.start > end) end = next.start - end < 0.35 ? next.start : Math.max(end, Math.min(next.start, w.start + 0.4));
+    // The databases often cut the last word short. It may ring on a little into the next line.
+    if (!next) end = Math.max(end, Math.min(w.start + Math.min(0.62, 0.3 + 0.045 * w.text.trim().length), nextLine + 0.3));
     return { ...w, end: Math.max(end, w.start + QUICK) };
   });
 }
@@ -335,7 +339,7 @@ const renderWordRun = (wordsArr: LyricWord[], idPrefix: string) => {
  * and only as transforms, opacity and the fill of the words, so no frame has to lay out the page again.
  */
 export const Lyrics = memo(function Lyrics({ songId, lines: given, synced, loading, source, readClock }: LyricsProps) {
-  const lines = useMemo(() => given.map(l => (isDots(l) ? l : { ...l, words: smoothWords(l.words), bgWords: smoothWords(l.bgWords) })), [given]);
+  const lines = useMemo(() => given.map((l, i) => (isDots(l) ? l : { ...l, words: smoothWords(l.words, given[i + 1]?.start), bgWords: smoothWords(l.bgWords, given[i + 1]?.start) })), [given]);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -358,8 +362,8 @@ export const Lyrics = memo(function Lyrics({ songId, lines: given, synced, loadi
       end: getLineEffectiveEnd(l) || (lines[i + 1]?.start ?? l.start + 5),
       top: 0,
       height: 0,
-      y: new Spring(0, PACE, 1),
-      setOff: 0,
+      goal: 0,
+      path: null,
       glide: null,
       near: true,
       state: '',
@@ -396,39 +400,47 @@ export const Lyrics = memo(function Lyrics({ songId, lines: given, synced, loadi
 
     // The graphics card moves the lines on its own from start to end (Web Animations), so nothing the page does
     // meanwhile can make them stutter. The path is the spring's, worked out ahead.
-    const catchUp = (c: CachedLine, now: number) => {
-      let left = Math.max(0, now - c.setOff) / 1000;
-      for (; left > 0 && !c.y.isSettled(); left -= 0.1) c.y.step(Math.min(0.1, left));
-      c.setOff = Math.max(now, c.setOff);
+    const whereIs = (c: CachedLine, now: number): [number, number] => {
+      const p = c.path;
+      if (!p) return [c.goal, 0];
+      const k = Math.max(0, (now - p.from) * 0.06);
+      const i = Math.floor(k);
+      if (i >= p.at.length - 1) return [c.goal, 0];
+      return [p.at[i] + (p.at[i + 1] - p.at[i]) * (k - i), p.speed[i] + (p.speed[i + 1] - p.speed[i]) * (k - i)];
     };
-    const place = (c: CachedLine) => { c.el.style.transform = `translate3d(0, ${(-c.y.position).toFixed(2)}px, 0)`; };
+    const isMoving = (c: CachedLine, now: number) => Boolean(c.path) && Math.abs(whereIs(c, now)[0] - c.goal) > 0.4;
+    // A line that is still on its way keeps moving until its turn comes, and then bends smoothly to the new goal
     const glide = (c: CachedLine, goal: number, now: number, wait: number, pace: number) => {
-      catchUp(c, now);
-      c.setOff = now + wait;
-      const path = new Spring(c.y.position, PACE * pace, 1);
-      path.velocity = c.y.velocity;
-      path.setGoal(goal);
-      c.y = path;
-      const ahead = new Spring(path.position, path.frequency, 1);
-      ahead.velocity = path.velocity;
-      ahead.setGoal(goal);
-      const frames: Keyframe[] = [];
-      let steps = 0;
-      for (; steps < 150; steps++) {
-        frames.push({ transform: `translate3d(0, ${(-ahead.position).toFixed(3)}px, 0)` });
-        if (Math.abs(ahead.position - goal) < 0.05 && Math.abs(ahead.velocity) < 1) break;
-        ahead.step(1 / 60);
+      const at: number[] = [];
+      const speed: number[] = [];
+      const waits = Math.round(wait * 0.06);
+      for (let i = 0; i < waits; i++) { const [y, v] = whereIs(c, now + i / 0.06); at.push(y); speed.push(v); }
+      const [y, v] = whereIs(c, now + waits / 0.06);
+      const spring = new Spring(y, PACE * pace, 1);
+      spring.velocity = v;
+      spring.setGoal(goal);
+      for (let steps = 0; steps < 170; steps++) {
+        at.push(spring.position);
+        speed.push(spring.velocity);
+        if (Math.abs(spring.position - goal) < 0.05 && Math.abs(spring.velocity) < 1) break;
+        spring.step(1 / 60);
       }
-      frames.push({ transform: `translate3d(0, ${(-goal).toFixed(3)}px, 0)` });
+      at.push(goal);
+      speed.push(0);
       const before = c.glide;
-      c.glide = c.el.animate(frames, { duration: ((frames.length - 1) * 1000) / 60, delay: wait, fill: 'both' });
+      c.goal = goal;
+      c.path = { from: now, at, speed };
+      c.glide = c.el.animate(at.map(p => ({ transform: `translate3d(0, ${(-p).toFixed(3)}px, 0)` })), { duration: (at.length - 1) / 0.06, fill: 'both' });
+      // Without this the browser starts it a frame or two later, and the line would stop for that long
+      c.glide.startTime = now;
       before?.cancel();
     };
     const jumpTo = (c: CachedLine, goal: number) => {
-      c.y.setGoal(goal, true);
+      c.goal = goal;
+      c.path = null;
       c.glide?.cancel();
       c.glide = null;
-      place(c);
+      c.el.style.transform = `translate3d(0, ${(-goal).toFixed(2)}px, 0)`;
     };
 
     let raf = 0;
@@ -474,8 +486,6 @@ export const Lyrics = memo(function Lyrics({ songId, lines: given, synced, loadi
         if (focus >= 0) cache[focus].el.classList.remove('lyric-focus');
         cache[want].el.classList.add('lyric-focus');
         focus = want;
-        // Lines that are about to be sung are handed to the graphics card early, not in the moment they start
-        cache.forEach((c, i) => c.el.classList.toggle('lyric-near', i === focus || i === focus + 1));
       }
       if (moved || jumped) camera = cache[focus].top + cache[focus].height / 2 - stageHeight * ANCHOR;
 
@@ -488,18 +498,24 @@ export const Lyrics = memo(function Lyrics({ songId, lines: given, synced, loadi
         // The dots take no room until their turn comes; then the lines below make way for them
         const goal = camera + browse - (open < 0 || i < open ? 0 : i === open ? dotRoom / 2 : dotRoom);
         // Lines set off one after another, from the top of the stage down
-        if (c.y.goal !== goal) {
-          const from = c.top - c.y.position;
+        if (c.goal !== goal) {
+          const from = c.top - whereIs(c, now)[0];
           const to = c.top - goal;
           const seen = (y: number) => y < stageHeight + 80 && y + c.height > -80;
-          if (jumped || (!seen(from) && !seen(to) && now - c.setOff > 2500)) jumpTo(c, goal);
+          if (jumped || (!seen(from) && !seen(to) && !isMoving(c, now))) jumpTo(c, goal);
           else glide(c, goal, now, byHand ? 0 : Math.max(0, Math.min(9, i - focus + 1)) * STAGGER, byHand ? 2.4 : 1);
         }
-        const at = c.top - c.y.goal;
+        const at = c.top - c.goal;
         const visible = at < stageHeight + 160 && at + c.height > -160;
         // Lines far off the stage are not drawn at all
         const near = at < stageHeight * 1.8 && at + c.height > -stageHeight * 0.8;
         if (near !== c.near) { c.near = near; c.el.style.visibility = near ? '' : 'hidden'; }
+
+        // Words of lines about to be sung are handed to the graphics card early and taken back late, and only while
+        // the line stands still: it is drawn anew then, and in motion that would show as a twitch
+        const ahead = i >= focus && i <= focus + 2;
+        const layered = c.el.classList.contains('lyric-near');
+        if (ahead !== layered && (i === focus || (ahead ? !isMoving(c, now) : !visible || (c.resting && !isMoving(c, now))))) c.el.classList.toggle('lyric-near', ahead);
 
         const line = lines[i];
         const dots = isDots(line);

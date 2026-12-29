@@ -15,8 +15,9 @@
 .fm-pill[data-on='true'] i { opacity: 1; transform: none; transition: transform 0.65s var(--spring) 0.1s, opacity 0.15s 0.1s; }
 .fm-pill[data-glide='true'][data-on='true'] i { transition: none; }
 /* Fills up from below, drains the same way */
-.fm-thumb { position: relative; display: block; width: 21px; height: 21px; transform-origin: 40% 75%; transition: transform 0.5s var(--spring); }
-.fm-react[data-kind='dislike'] .fm-thumb { transform-origin: 40% 25%; }
+.fm-thumb, .fm-jump { position: relative; display: block; width: 21px; height: 21px; transform-origin: 40% 75%; }
+.fm-thumb { transition: transform 0.5s var(--spring); }
+.fm-react[data-kind='dislike'] :is(.fm-thumb, .fm-jump) { transform-origin: 40% 25%; }
 .fm-thumb svg { position: absolute; inset: 0; display: block; }
 .fm-thumb .full { clip-path: inset(100% -3px -3px -3px); transition: clip-path 0.45s cubic-bezier(0.5, 0, 0.3, 1); }
 .fm-react[aria-pressed='true'] .full { clip-path: inset(-3px); transition: clip-path 0.4s var(--ease) 0.16s; }
@@ -120,4 +121,58 @@
 @media (prefers-reduced-motion: reduce) {
   .fm-floats { display: none; }
   .fm .fm-poll-time > span { animation: cr-time linear forwards !important; }
+}
+
+/* Something is wrong with the lyrics */
+.fm-lyrics { position: relative; }
+.fm-help { position: absolute; z-index: 3; left: 36px; bottom: 14px; width: max-content; max-width: min(340px, calc(100% - 48px)); overflow: hidden; border-radius: 22px; background: var(--deep); color: #fff; font-family: 'Archivo', 'Segoe UI', system-ui, sans-serif; font-size: 15px; line-height: 1.4; transition: background-color 0.4s, opacity 0.4s, transform 0.6s var(--ease), visibility 0s; }
+.fm-help:not([data-at='idle']) { border-radius: 16px; overflow: clip; overflow-clip-margin: 70px; }
+.fm-help[data-shown='false'] { opacity: 0; visibility: hidden; transform: translateY(14px); transition: opacity 0.3s, transform 0.4s var(--ease), visibility 0s 0.3s; }
+.fm-help-in { width: max-content; max-width: min(340px, calc(100vw - 48px)); padding: 16px 18px; }
+.fm-help-in > * { animation: cr-help 0.55s var(--ease) 0.06s backwards; }
+.fm-help-in > :nth-child(2) { animation-delay: 0.12s; }
+.fm-help-in > :nth-child(3) { animation-delay: 0.18s; }
+@keyframes cr-help { from { opacity: 0; transform: translateY(14px); } }
+.fm-help[data-at='idle'] .fm-help-in { padding: 0; }
+.fm-help p { margin: 0; }
+.fm-help b { font-weight: 750; }
+.fm-help-open { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px 0 12px; border-radius: 22px; font-weight: 600; color: var(--soft); transition: color 0.3s, background-color 0.3s; }
+.fm-help-open svg { transition: transform 0.5s var(--spring); }
+.fm-help header { display: flex; align-items: center; justify-content: space-between; gap: 34px; margin-bottom: 8px; font-size: 17px; }
+.fm-help-x { display: grid; place-items: center; width: 36px; height: 36px; margin: -6px -8px -6px 0; border-radius: 50%; color: var(--soft); transition: color 0.3s, transform 0.5s var(--ease); }
+.fm-help-row { display: flex; align-items: center; gap: 12px; width: calc(100% + 16px); margin: 0 -8px; padding: 6px 14px 6px 8px; border-radius: 10px; text-align: left; font-weight: 650; transition: background-color 0.3s, transform 0.5s var(--ease); }
+.fm-help-row i { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--raised); color: var(--tint); transition: transform 0.5s var(--spring); }
+.fm-help-row:active, .fm-help-two button:active { transform: scale(0.96); transition-duration: 0.3s, 0.12s; }
+.fm-help-work { display: flex; align-items: center; gap: 12px; font-weight: 650; }
+.fm-help-work span { display: flex; align-items: center; gap: 3px; height: 22px; }
+.fm-help-work i { width: 4px; height: 22px; border-radius: 2px; background: var(--tint); animation: cr-seek 0.9s ease-in-out infinite alternate; }
+.fm-help-work i:nth-child(2) { animation-delay: -0.55s; }
+.fm-help-work i:nth-child(3) { animation-delay: -0.2s; }
+.fm-help-work i:nth-child(4) { animation-delay: -0.75s; }
+@keyframes cr-seek { from { transform: scaleY(0.25); } to { transform: none; } }
+.fm-help-two { display: flex; gap: 8px; margin-top: 12px; }
+.fm-help-two button { height: 44px; padding: 0 20px; border-radius: 22px; background: var(--raised); font-weight: 700; transition: background-color 0.3s, transform 0.5s var(--ease); }
+.fm .fm-help-two .yes { background: var(--tint); color: var(--deep); }
+.fm-help-thanks { position: relative; display: flex; align-items: center; gap: 14px; }
+.fm-help-thanks .fm-sparks { left: 22px; }
+.fm-help-thanks i { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--tint); color: var(--deep); animation: cr-heart 0.9s var(--spring) 0.1s backwards; }
+@keyframes cr-heart { from { transform: scale(0) rotate(-40deg); } 60% { transform: scale(1.12) rotate(6deg); } }
+.fm-help-thanks b { display: block; }
+.fm-help-thanks span span { color: var(--soft); }
+@media (hover: hover) {
+  .fm-help-open:hover { color: #fff; background: rgba(255, 255, 255, 0.1); }
+  .fm-help-open:hover svg { transform: scale(1.12) rotate(-6deg); }
+  .fm-help-x:hover { color: #fff; transform: rotate(90deg); }
+  .fm-help-row:hover { background: rgba(255, 255, 255, 0.09); }
+  .fm-help-row:hover i { transform: scale(1.08); }
+}
+
+/* The second question comes from the side; a time shows its number instead of a picture */
+.fm-poll i > strong { font-style: normal; font-size: 17px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.fm-poll li:nth-child(5) { animation-delay: 0.28s; }
+.fm-poll li:nth-child(n + 6) { animation-delay: 0.35s; }
+@media (max-width: 859px) {
+  .fm-help { left: 14px; bottom: 6px; }
+  .fm-poll .fm-song { padding-block: 4px; }
+  .fm-poll .fm-song i { width: 44px; height: 44px; }
 }

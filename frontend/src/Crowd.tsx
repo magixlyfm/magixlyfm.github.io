@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent, ReactNode } from 'react';
-import { Heart, Shuffle, SkipForward, ThumbsDown, ThumbsUp, TrendingDown, TrendingUp } from 'lucide-react';
-import type { Poll, Reactions as Counts } from './types';
+import { AudioWaveform, CalendarRange, CarFront, Disc3, Guitar, Heart, MapPin, MicVocal, Music, Shuffle, SkipForward, ThumbsDown, ThumbsUp, TrendingDown, TrendingUp } from 'lucide-react';
+import type { Choice, Poll, Reactions as Counts } from './types';
 
 export type Kind = 'like' | 'dislike';
 
@@ -24,7 +24,7 @@ export function Roll({ n }: { n: number }) {
 }
 
 /** Small pieces that fly from the middle of `host`, or (inwards) are drawn back into it. */
-function sparks(host: HTMLElement, { n, from, to, spread, fall, inwards }: { n: number; from: number; to: number; spread: [number, number]; fall: number; inwards?: boolean }) {
+export function sparks(host: HTMLElement, { n, from, to, spread, fall, inwards }: { n: number; from: number; to: number; spread: [number, number]; fall: number; inwards?: boolean }) {
   for (let i = 0; i < n; i++) {
     const s = document.createElement('span');
     const angle = (spread[0] + (spread[1] - spread[0]) * ((i + Math.random() * 0.7) / n)) * Math.PI / 180;
@@ -104,7 +104,7 @@ export function Reactions({ counts, shown, onReact }: { counts?: Counts; shown: 
   const box = useRef<HTMLDivElement>(null);
   const part = (kind: Kind, what: string) => box.current?.querySelector<HTMLElement>(`[data-kind='${kind}'] ${what}`);
   const move = (kind: Kind, way: 'on' | 'off') => {
-    const thumb = part(kind, '.fm-thumb');
+    const thumb = part(kind, '.fm-jump');
     const host = part(kind, '.fm-sparks');
     if (!thumb || !host || calm()) return;
     thumb.getAnimations().filter(a => !(a instanceof CSSTransition)).forEach(a => a.cancel());
@@ -131,7 +131,7 @@ export function Reactions({ counts, shown, onReact }: { counts?: Counts; shown: 
     const Icon = kind === 'like' ? ThumbsUp : ThumbsDown;
     return (
       <button type="button" className="fm-react" data-kind={kind} aria-pressed={mine === kind} aria-label={`${label}${n ? `, celkem ${n}` : ''}`} title={mine === kind ? 'Vzít zpátky' : label} tabIndex={shown ? 0 : -1} onClick={() => press(kind)}>
-        <span className="fm-thumb" aria-hidden="true"><Icon size={21} /><Icon size={21} fill="currentColor" className="full" /></span>
+        <span className="fm-thumb" aria-hidden="true"><span className="fm-jump"><Icon size={21} /><Icon size={21} fill="currentColor" className="full" /></span></span>
         <span className="fm-sparks" aria-hidden="true" />
         <Roll n={n} />
       </button>
@@ -199,13 +199,33 @@ export function Floats({ items }: { items: Float[] }) {
   );
 }
 
-const WAYS = {
-  next: { name: 'Pustit favorita hlasování', Icon: SkipForward, done: 'Pouštíme favorita' },
-  up: { name: 'Přidat energii', Icon: TrendingUp, done: 'Přidáváme energii' },
-  down: { name: 'Zklidnit', Icon: TrendingDown, done: 'Zklidňujeme' },
-  new: { name: 'Něco úplně jiného', Icon: Shuffle, done: 'Měníme styl' },
-  stay: { name: 'Nechat hrát', Icon: Heart, done: 'Písnička zůstává' }
+type Look = { name: string; icon: ReactNode; done: string };
+const WAYS: Record<string, Look> = {
+  next: { name: 'Pustit favorita hlasování', icon: <SkipForward size={22} />, done: 'Pouštíme favorita' },
+  up: { name: 'Přidat energii', icon: <TrendingUp size={22} />, done: 'Přidáváme energii' },
+  down: { name: 'Zklidnit', icon: <TrendingDown size={22} />, done: 'Zklidňujeme' },
+  new: { name: 'Něco úplně jiného', icon: <Shuffle size={22} />, done: 'Měníme styl' },
+  era: { name: 'Jinou dobu', icon: <CalendarRange size={22} />, done: '' },
+  style: { name: 'Jiný žánr', icon: <Music size={22} />, done: '' },
+  stay: { name: 'Nechat hrát', icon: <Heart size={22} />, done: 'Písnička zůstává' }
 };
+const ERAS: Record<string, string> = { 1980: '80. léta', 1990: '90. léta', 2000: 'Nultá léta', 2010: '10. léta', 2020: 'Nové písničky' };
+const STYLES: Record<string, [name: string, to: string, icon: ReactNode]> = {
+  pop: ['Pop', 'pop', <Music size={22} />],
+  dance: ['Taneční', 'taneční hudbu', <Disc3 size={22} />],
+  synth: ['Synth a italo', 'synth a italo', <AudioWaveform size={22} />],
+  rock: ['Rock a indie', 'rock a indie', <Guitar size={22} />],
+  rap: ['Rap a R&B', 'rap a R&B', <MicVocal size={22} />],
+  phonk: ['Phonk', 'phonk', <CarFront size={22} />],
+  cz: ['České a slovenské', 'české a slovenské', <MapPin size={22} />]
+};
+function lookOf(id: string): Look {
+  const [about, what] = id.split(':');
+  if (what && about === 'era') return { name: ERAS[what], icon: <strong>{what.slice(2)}</strong>, done: `Přepínáme na ${ERAS[what][0].toLowerCase()}${ERAS[what].slice(1)}` };
+  if (what && STYLES[what]) return { name: STYLES[what][0], icon: STYLES[what][2], done: `Přepínáme na ${STYLES[what][1]}` };
+  return WAYS[id] || WAYS.new;
+}
+const QUESTIONS = { ask: 'Co s touhle písničkou?', era: 'Jakou dobu chceš?', style: 'Jaký žánr chceš?' };
 const LEAVE = 420;
 
 /** Enough people did not like the song: together they choose what happens with it. */
@@ -222,20 +242,26 @@ export function ChangePoll({ poll, song, voted, now, onChoose }: { poll?: Poll |
   const p = poll || (last && keep.current);
   if (!p) return null;
   const total = Object.values(p.counts).reduce((a, b) => a + b, 0);
-  const rows = [...p.options.map(o => ({ id: o.id, mine: o.id === 'next' && o.track.id === voted, text: `${o.track.artist}, ${o.track.title}` })), { id: 'stay' as const, mine: false, text: song }];
+  const about = (o: Poll['options'][number]) => {
+    if (o.track) return `${o.track.artist}, ${o.track.title}`;
+    const now = o.id === 'era' ? ERAS[String(o.now)] : STYLES[String(o.now)]?.[0];
+    return now ? `Teď hraje: ${now[0].toLowerCase()}${now.slice(1)}` : 'Vybereš v dalším kroku';
+  };
+  const rows: { id: Choice | 'stay'; mine: boolean; text: string }[] = [...p.options.map(o => ({ id: o.id, mine: o.id === 'next' && o.track?.id === voted, text: about(o) })), { id: 'stay', mine: false, text: song }];
+  const step = p.about || 'ask';
   const left = Math.max(0, p.until - now());
   return (
     <section className={`fm-poll${poll ? '' : ' leaving'}`} data-result={p.result || undefined} aria-label="Změna písničky">
-      <h2 key={p.result || 'ask'} role="status">{p.result ? WAYS[p.result].done : 'Co s touhle písničkou?'}</h2>
+      <h2 key={p.result || step} role="status">{p.result ? lookOf(p.result).done : QUESTIONS[step]}</h2>
       <div className="fm-poll-time"><span key={p.until} style={{ '--from': Math.min(1, left / p.length), animationDuration: `${left}ms` } as CSSProperties} /></div>
-      <Glide><ul>
+      <Glide key={`rows-${step}`}><ul>
         {rows.map(({ id, mine, text }) => {
-          const { name, Icon } = WAYS[id];
+          const { name, icon } = lookOf(id);
           const votes = p.counts[id] || 0;
           return (
             <li key={id} data-won={p.result === id || undefined}>
               <button type="button" className="fm-song" data-way={id} disabled={Boolean(p.result) || !poll} aria-pressed={p.mine === id} onClick={() => onChoose(id)} style={{ '--share': total ? votes / total : 0 } as CSSProperties}>
-                <i><Icon size={22} aria-hidden /></i>
+                <i aria-hidden="true">{icon}</i>
                 <span><b>{mine ? 'Pustit tvůj výběr' : name}</b><span>{text}</span></span>
                 <em><Roll n={votes} /><Mark on={p.mine === id} /></em>
               </button>

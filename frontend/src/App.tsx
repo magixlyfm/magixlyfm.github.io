@@ -6,6 +6,8 @@ import {
 } from 'lucide-react';
 import { djEngine } from './djEngine';
 import { useCoverTint } from './coverColor';
+import { LyricsHelp } from './LyricsHelp';
+import type { LyricsAnswer, LyricsFault } from './LyricsHelp';
 import { Lyrics, type SongClock } from './Lyrics';
 import { Wave, type Power } from './Wave';
 import { Swap, useDeparting } from './motion';
@@ -71,6 +73,7 @@ export default function App() {
   const [lyricsLoading, setLyricsLoading] = useState<boolean>(false);
   const [lyricsSynced, setLyricsSynced] = useState<boolean>(false);
   const [lyricsSource, setLyricsSource] = useState<string>('');
+  const [lyricsTurn, setLyricsTurn] = useState<number>(0); // other lyrics for the same song fade in like new ones
 
   // Thumbs and hearts rising from the player
   const [floats, setFloats] = useState<Float[]>([]);
@@ -250,7 +253,7 @@ export default function App() {
 
   useEffect(() => {
     const socket = io(serverUrl, {
-      auth: { clientId, knows: 'next' },
+      auth: { clientId, knows: 'topics' },
       transports: ['websocket', 'polling']
     });
     socketRef.current = socket;
@@ -286,9 +289,9 @@ export default function App() {
       showState(state);
     });
 
-    socket.on('lyrics:ready', ({ id }: { id: string }) => {
+    socket.on('lyrics:ready', ({ id, changed }: { id: string; changed?: boolean }) => {
       const track = radioStateRef.current?.currentTrack;
-      if (track && track.id === id && currentTrackIdRef.current === playOf(track)) void fetchLyricsForTrack(track, true);
+      if (track && track.id === id && currentTrackIdRef.current === playOf(track)) void fetchLyricsForTrack(track, true).then(() => { if (changed) setLyricsTurn(n => n + 1); });
     });
 
     socket.on('radio:speak', ({ pool, pick }: { pool: 'whisper' | 'station'; pick: number }) => {
@@ -440,6 +443,13 @@ export default function App() {
     for (const a of ['seekbackward', 'seekforward', 'seekto', 'previoustrack', 'nexttrack'] as MediaSessionAction[]) set(a, null);
   }, [isTunedIn, onAir?.id, onAir?.title]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const reportLyrics = (kind: LyricsFault) => new Promise<LyricsAnswer>(done => {
+    const socket = socketRef.current;
+    if (!socket?.connected) { done({ state: 'later' }); return; }
+    // The radio may have to ask all the databases again
+    socket.timeout(60000).emit('lyrics:report', { id: radioStateRef.current?.currentTrack?.id, kind }, (err: Error | null, answer?: LyricsAnswer) => done(err || !answer ? { state: 'later' } : answer));
+  });
+
   const handleVoteSong = (trackId: string) => socketRef.current?.emit('vote:song', trackId);
   const handleSaveServer = () => {
     const clean = serverInput.trim().replace(/\/$/, '');
@@ -493,7 +503,8 @@ export default function App() {
       </header>
 
       <section className="fm-lyrics" aria-label="Text písničky">
-        <Lyrics songId={current ? playOf(current) : ''} lines={lyrics} synced={lyricsSynced} loading={lyricsLoading} source={lyricsSource} readClock={readLyricClock} />
+        <Lyrics songId={current ? `${playOf(current)}-${lyricsTurn}` : ''} lines={lyrics} synced={lyricsSynced} loading={lyricsLoading} source={lyricsSource} readClock={readLyricClock} />
+        <LyricsHelp songId={current ? playOf(current) : ''} shown={isTunedIn && connected && Boolean(radioState?.lyricsHelp) && lyrics.length > 0 && !lyricsLoading} onReport={reportLyrics} onSound={kind => djEngine.cue(kind)} />
       </section>
 
       <section className="fm-vote">

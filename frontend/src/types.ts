@@ -17,14 +17,17 @@ export interface RadioTrack {
 /** A way to go when people do not like the song: more energy, less, or another style. */
 export type Way = 'up' | 'down' | 'new';
 /** Or the song they have voted for already. */
-export type Choice = Way | 'next';
+export type Choice = Way | 'next' | 'era' | 'style' | `era:${number}` | `style:${string}`;
 
 export interface Reactions { likes: number; dislikes: number; mine: 'like' | 'dislike' | null }
 
 export interface Poll {
   until: number;
   length: number;
-  options: { id: Choice; track: RadioTrack }[];
+  /** The second question: which time or style */
+  about?: 'era' | 'style' | null;
+  /** `now`: the decade or style of the song on air, for the choices that lead to the second question */
+  options: { id: Choice; now?: number | string | null; track?: RadioTrack }[];
   counts: Record<string, number>;
   mine: string | null;
   result: Choice | 'stay' | null;
@@ -69,6 +72,8 @@ export interface RadioState {
   history: RadioTrack[];
   reactions?: Reactions;
   poll?: Poll | null;
+  /** This radio can try other lyrics when somebody says they are wrong */
+  lyricsHelp?: boolean;
 }
 
 export interface LyricWord {
