@@ -73,10 +73,10 @@ const CUES = {
   undo: ['undo1', 'undo2'],
   pick: ['pick1', 'pick2'],
   near: ['near1', 'near2'],
-  thanks: ['say_nice', 'say_loveit', 'say_thanks', 'say_ohyes', ...named('say_thanks', [0, 1, 2, 3, 5, 6, 7, 8, 10, 11, 14, 15, 16, 18, 19])],
-  noted: ['say_gotit', 'say_noted', ...named('say_noted', [0, 1, 3, 4, 5, 6, 8, 9, 11, 12, 13, 15])],
-  back: named('say_back', [0, 1, 2, 4, 5, 6, 7, 9, 10, 11, 13, 14, 15]),
-  voted: named('say_vote', [0, 2, 3, 4, 6, 7, 8, 10, 11, 12])
+  thanks: ['say_nice', 'say_loveit', 'say_thanks', 'say_ohyes', ...named('say_thanks', [0, 1, 2, 3, 5, 6, 7, 8, 10, 11, 14, 15, 16, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29])],
+  noted: ['say_gotit', 'say_noted', ...named('say_noted', [0, 1, 3, 4, 5, 6, 8, 9, 11, 12, 13, 15, 17, 18, 19, 20, 21])],
+  back: named('say_back', [0, 1, 2, 4, 5, 6, 7, 9, 10, 11, 13, 14, 15, 16, 17, 18, 19, 20, 21]),
+  voted: named('say_vote', [0, 2, 3, 4, 6, 7, 8, 10, 11, 12, 14, 15, 16, 17, 18, 19, 20, 21])
 };
 export type Cue = keyof typeof CUES;
 const isSpoken = (kind: Cue) => kind === 'thanks' || kind === 'noted' || kind === 'back' || kind === 'voted';
