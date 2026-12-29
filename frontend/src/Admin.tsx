@@ -24,7 +24,7 @@ interface Tune {
 }
 interface Song extends Tune { list: List; year?: number; trending?: boolean; added?: number; played?: number }
 interface Found extends Tune { id: string; duration: number; album?: string; otherVersion?: string; played?: number }
-interface Queued extends Tune { uid: number; state: 'loading' | 'ready' | 'failed'; error?: string; now?: boolean; duration: number }
+interface Queued extends Tune { uid: number; state: 'loading' | 'ready' | 'failed'; error?: string; now?: boolean; other?: boolean; duration: number }
 
 interface Air {
   serverNow: number;
@@ -197,7 +197,7 @@ function QueueList({ items, starts, act }: { items: Queued[]; starts: number[]; 
             <button type="button" className="ad-grip" onPointerDown={e => grab(e, s.uid, i)} onPointerMove={pull} onPointerUp={drop} onPointerCancel={() => setDrag(null)} onKeyDown={e => keys(e, s.uid, i)} aria-label={`Přesunout ${s.title}, šipkami nahoru a dolů`} title="Přetáhni jinam"><GripVertical size={18} /></button>
             <Cover url={s.coverUrl} />
             <Name song={s}>
-              {s.state === 'failed' ? <em>{s.error}</em> : s.now ? 'Pustí se, jakmile se stáhne' : s.state === 'loading' ? 'Stahuje se' : <>{s.artist}, asi v {clock(starts[i])}</>}
+              {s.state === 'failed' ? <em>{s.error}</em> : s.now ? 'Pustí se, jakmile se stáhne' : s.state === 'loading' ? 'Stahuje se' : <>{s.artist}, asi v {clock(starts[i])}{s.other ? ', jiná nahrávka' : ''}</>}
             </Name>
             {s.state === 'failed'
               ? <button type="button" className="ad-icon" onClick={() => act('queue/retry', { uid: s.uid })} aria-label={`Zkusit znovu stáhnout ${s.title}`} title="Zkusit znovu"><RotateCcw size={17} /></button>
