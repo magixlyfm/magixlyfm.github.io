@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
-import { Play, Pause, Volume2, VolumeX, Minus, Plus, Settings2, ExternalLink, Music2 } from 'lucide-react';
+import { Play, Pause, Volume2, VolumeX, Minus, Plus, Settings2, ExternalLink, Music2, ThumbsUp, ThumbsDown } from 'lucide-react';
 import { heardEnough } from './heard';
-import { djEngine, type Cue } from './djEngine';
+import { djEngine, isCue, type Cue } from './djEngine';
 import { useCoverTint } from './coverColor';
 import { LyricsHelp } from './LyricsHelp';
 import type { LyricsAnswer, LyricsNews } from './LyricsHelp';
@@ -53,6 +53,15 @@ function Cover({ url, serverUrl, alt = '' }: { url: string; serverUrl: string; a
   if (!url) return <span className="fm-nocover" aria-hidden="true"><Music2 size={20} /></span>;
   const src = failedUrl === url ? `${serverUrl}/api/proxy-image?url=${encodeURIComponent(url)}` : url;
   return <img src={src} alt={alt} referrerPolicy="no-referrer" onError={() => setFailedUrl(url)} />;
+}
+
+type LastPool = 'last' | 'last:hit' | 'last:gem' | 'last:liked' | 'last:fast' | 'last:slow';
+
+/** Opens and closes smoothly; what was inside stays until it is closed. */
+function Folded({ open, children }: { open: boolean; children: ReactNode }) {
+  const kept = useRef<ReactNode>(null);
+  if (open) kept.current = children;
+  return <div className="fm-late" data-open={open} inert={!open}><div>{open ? children : kept.current}</div></div>;
 }
 
 export default function App() {
@@ -314,6 +323,15 @@ export default function App() {
       if (isTunedInRef.current) djEngine.speak(event, pick);
     });
 
+    socket.on('radio:last', ({ event, pick, track }: { event: LastPool; pick: number; track?: RadioTrack }) => {
+      if (!isTunedInRef.current || !djEngine.settled || djEngine.speaking) return;
+      djEngine.speak(event, pick);
+      if (!track) return;
+      window.clearTimeout(lastRef.current);
+      setLast({ track, answer: null });
+      lastRef.current = window.setTimeout(() => setLast(null), 15000);
+    });
+
     socket.on('vote:late', ({ id }: { id: string }) => {
       window.clearTimeout(lateRef.current);
       setLate({ id, n: Date.now() });
@@ -354,11 +372,43 @@ export default function App() {
   /** Voted when the next song was on its way already */
   const [late, setLate] = useState<{ id: string; n: number } | null>(null);
   const lateRef = useRef(0);
+  /** The song before, while people are asked about it */
+  const [last, setLast] = useState<{ track: RadioTrack; answer: Kind | null } | null>(null);
+  const lastRef = useRef(0);
   const lateSayRef = useRef(0);
   const thankedRef = useRef<{ at: number; play: string }>({ at: 0, play: '' });
   const thankRef = useRef(0);
   /** How many times a dislike of this song has been taken back: the radio has something new to say each time. */
   const undoneRef = useRef<{ play: string; n: number }>({ play: '', n: 0 });
+  /** An answer that fits. Never about the same thing twice in a row, and now and then just a simple one. */
+  const toldRef = useRef<string[]>([]);
+  const fitting = (what: 'l' | 'd' | 'v', topics: string[], simple: Cue, plain: number): Cue => {
+    const hour = new Date().getHours();
+    const dark = hour >= 20 || hour < 5;
+    const list = topics
+      .filter(a => (a === 'night' ? dark : a === 'sunny' ? !dark : true))
+      .map(a => `${what}_${what !== 'l' && a === 'top' ? 'hit' : a}`)
+      .filter(isCue).filter(c => !toldRef.current.includes(c));
+    if (!list.length || Math.random() < plain) return simple;
+    const reply = list[Math.floor(Math.random() * list.length)];
+    toldRef.current = [reply, ...toldRef.current].slice(0, 2);
+    return reply;
+  };
+  const replyTo = (now: Kind): Cue => {
+    const about = radioStateRef.current?.currentTrack?.about ?? [];
+    return now === 'like' ? fitting('l', about, 'thanks', 0.12) : fitting('d', about, 'noted', 0.35);
+  };
+  /** By the song somebody voted for, and by what their vote changed. */
+  const replyToVote = (id: string, mine: string | null | undefined): Cue => {
+    const s = radioStateRef.current;
+    const song = s?.songCandidates.find(c => c.id === id);
+    if (!s || !song) return 'voted';
+    const others = Object.entries(s.songVoteCounts).map(([c, n]) => [c, n - (c === mine ? 1 : 0)] as const);
+    const now = (others.find(([c]) => c === id)?.[1] ?? 0) + 1;
+    const best = Math.max(0, ...others.filter(([c]) => c !== id).map(([, n]) => n));
+    const stands = best === 0 && now === 1 ? 'first' : now === best + 1 ? 'lead' : now < best ? 'behind' : '';
+    return fitting('v', [...(song.about ?? []), ...(stands ? [stands] : [])], 'voted', 0.12);
+  };
   const react = (kind: Kind, now: Kind | null) => {
     window.clearTimeout(thankRef.current);
     socketRef.current?.emit('react', kind);
@@ -384,7 +434,7 @@ export default function App() {
     thankRef.current = window.setTimeout(() => {
       if (djEngine.speaking || radioStateRef.current?.poll) return;
       thankedRef.current = { at: Date.now(), play };
-      djEngine.cue(now === 'like' ? 'thanks' : 'noted');
+      djEngine.cue(replyTo(now));
     }, 650);
   };
 
@@ -533,15 +583,25 @@ export default function App() {
   /** Lets people hear what they have just set. */
   const tryVoice = () => { if (isTunedIn && !djEngine.speaking) window.setTimeout(() => djEngine.cue('thanks'), 60); };
   const votedRef = useRef(0);
+  const answerLast = (kind: Kind) => {
+    if (!last || last.answer) return;
+    socketRef.current?.emit('react:last', { id: last.track.id, kind });
+    setLast({ ...last, answer: kind });
+    djEngine.cue(kind);
+    window.setTimeout(() => { if (!djEngine.speaking) djEngine.cue(kind === 'like' ? 'thanks' : 'noted'); }, 500);
+    window.clearTimeout(lastRef.current);
+    lastRef.current = window.setTimeout(() => setLast(null), 2600);
+  };
   const handleVoteSong = (trackId: string) => {
     const mine = radioStateRef.current?.mySongVote;
     socketRef.current?.emit('vote:song', trackId);
     if (!isTunedIn) return;
     djEngine.cue('pick');
-    if (mine === trackId || djEngine.speaking || Date.now() - votedRef.current < 15000) return;
+    if (mine === trackId || djEngine.speaking || Date.now() - votedRef.current < 7000) return;
     votedRef.current = Date.now();
+    const reply = replyToVote(trackId, mine);
     const coming = mixRoundRef.current > (radioStateRef.current?.roundId ?? 0);
-    window.setTimeout(() => { if (!djEngine.speaking && !coming) djEngine.cue('voted'); }, 330);
+    window.setTimeout(() => { if (!djEngine.speaking && !coming) djEngine.cue(reply); }, 330);
   };
   const handleSaveServer = () => {
     const clean = serverInput.trim().replace(/\/$/, '');
@@ -614,6 +674,13 @@ export default function App() {
 
       <section className="fm-vote">
         <Swap as="h2" text={radioState?.chosenNext ? t('Jako další hraje') : t('Co má hrát dál?')} />
+        <Folded open={last !== null}>
+          {last && <div className="fm-last" data-answer={last.answer ?? undefined}>
+            <Cover url={last.track.coverUrl} serverUrl={serverUrl} />
+            <span role="status"><b>{last.answer ? t('Díky, zapamatujeme si to') : t('Jak se ti líbila minulá?')}</b><span>{last.track.artist}, {last.track.title}</span></span>
+            {(['like', 'dislike'] as const).map(k => <button key={k} type="button" data-kind={k} aria-pressed={last.answer === k} disabled={last.answer !== null} aria-label={k === 'like' ? t('Líbila') : t('Nelíbila')} onClick={() => answerLast(k)}>{k === 'like' ? <ThumbsUp size={20} /> : <ThumbsDown size={20} />}</button>)}
+          </div>}
+        </Folded>
         <div className="fm-late" data-open={late !== null} role="status"><div>
           {late && <p key={late.n}><svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><circle cx="12" cy="12" r="10" pathLength="1" /><path d="M12 6.5V12l3.6 2.2" pathLength="1" /></svg><span><b>{t('Hlas si schováme')}</b>{t('Další písnička už je na cestě. Tvoji pustíme, až se bude hodit.')}</span></p>}
         </div></div>

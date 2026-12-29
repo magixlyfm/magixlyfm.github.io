@@ -52,6 +52,7 @@ const USUAL = 0.75; // where the listener's own volume of the spoken lines stand
 const FX_GAIN = 0.5;
 
 const BASS_OUT = -32;   // dB
+const upTo = (n: number) => Array.from({ length: n }, (_, i) => i);
 const named = (name: string, numbers: number[]) => numbers.map(n => `${name}${n}`);
 // What this listener has heard lately, the last one at the end
 const HEARD = 'magixly-fm-heard';
@@ -80,9 +81,56 @@ const CUES = {
   back3: named('say_back3_', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]),
   again2: named('say_again2_', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]),
   again3: named('say_again3_', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]),
+  // Replies to a vote, by the song and by how the vote stands
+  v_first: named('say_v_first_', upTo(6)),
+  v_lead: named('say_v_lead_', upTo(6)),
+  v_behind: named('say_v_behind_', upTo(6)),
+  v_hit: named('say_v_hit_', upTo(7)),
+  v_gem: named('say_v_gem_', upTo(7)),
+  v_fast: named('say_v_fast_', upTo(6)),
+  v_slow: named('say_v_slow_', upTo(6)),
+  v_party: named('say_v_party_', upTo(5)),
+  v_chill: named('say_v_chill_', upTo(5)),
+  v_dance: named('say_v_dance_', upTo(5)),
+  v_rock: named('say_v_rock_', upTo(5)),
+  v_synth: named('say_v_synth_', upTo(4)),
+  v_rap: named('say_v_rap_', upTo(4)),
+  v_phonk: named('say_v_phonk_', upTo(4)),
+  v_pop: named('say_v_pop_', upTo(4)),
+  v_cz: named('say_v_cz_', upTo(4)),
+  v_1980: named('say_v_1980_', upTo(5)),
+  v_1990: named('say_v_1990_', upTo(5)),
+  v_2000: named('say_v_2000_', upTo(4)),
+  // Replies to a like (l_) and a dislike (d_) that fit the song: how famous it is, its style, time, mood and pace
+  l_top: named('say_l_top_', upTo(10)),
+  l_hit: named('say_l_hit_', upTo(8)),
+  l_known: named('say_l_known_', upTo(8)),
+  l_gem: named('say_l_gem_', upTo(9)),
+  l_new: named('say_l_new_', upTo(6)),
+  l_pop: named('say_l_pop_', upTo(6)),
+  l_dance: named('say_l_dance_', upTo(7)),
+  l_synth: named('say_l_synth_', upTo(6)),
+  l_rock: named('say_l_rock_', upTo(7)),
+  l_rap: named('say_l_rap_', upTo(6)),
+  l_phonk: named('say_l_phonk_', upTo(6)),
+  l_cz: named('say_l_cz_', upTo(6)),
+  l_1980: named('say_l_1980_', upTo(6)),
+  l_1990: named('say_l_1990_', upTo(6)),
+  l_2000: named('say_l_2000_', upTo(6)),
+  l_party: named('say_l_party_', upTo(7)),
+  l_chill: named('say_l_chill_', upTo(6)),
+  l_sunny: named('say_l_sunny_', upTo(6)),
+  l_night: named('say_l_night_', upTo(6)),
+  l_fast: named('say_l_fast_', upTo(6)),
+  l_slow: named('say_l_slow_', upTo(6)),
+  d_hit: named('say_d_hit_', upTo(6)),
+  d_gem: named('say_d_gem_', upTo(6)),
+  d_fast: named('say_d_fast_', upTo(6)),
+  d_slow: named('say_d_slow_', upTo(6)),
   late: named('say_late_', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])
 };
 export type Cue = keyof typeof CUES;
+export const isCue = (name: string): name is Cue => name in CUES;
 const SILENT: Cue[] = ['like', 'dislike', 'undo', 'pick', 'near'];
 const isSpoken = (kind: Cue) => !SILENT.includes(kind);
 
@@ -1070,7 +1118,7 @@ export class MagixlyDjEngine {
   public setFits(fits: (when: When) => boolean) { this.fits = fits; }
 
   /** Who has just tuned in hears music first. */
-  private get settled() { return performance.now() - this.tunedAt > 45000; }
+  public get settled() { return performance.now() - this.tunedAt > 45000; }
 
   public speak(pool: SweeperPool, pick: number) {
     if (!this.voice || !this.settled) return;

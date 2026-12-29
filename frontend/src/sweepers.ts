@@ -24,7 +24,9 @@ export type SweeperPool = 'fx' | 'transition' | 'whisper' | 'station'
   /** The song that won the vote (faster or calmer than the one before, or much the same), and the next one from the queue */
   | 'won' | 'faster' | 'slower' | 'same' | 'queue'
   /** A song that lost its vote (or was voted for too late) gets its turn */
-  | 'wish';
+  | 'wish'
+  /** During a long start of a song: how was the one before? */
+  | 'last' | 'last:hit' | 'last:gem' | 'last:liked' | 'last:fast' | 'last:slow';
 
 export const SWEEPERS: Record<SweeperPool, Sweeper[]> = {
   fx: [
@@ -763,5 +765,59 @@ export const SWEEPERS: Record<SweeperPool, Sweeper[]> = {
     { file: '838_Wish_You_Wanted_It_We_Saved.mp3', hit: 3.02, voiceEnd: 2.36 },
     { file: '839_Wish_It_Was_Worth_The_Wait.mp3', hit: 2.35, voiceEnd: 1.69 },
     { file: '840_Wish_From_Our_Wish_List_Straight.mp3', hit: 2.44, voiceEnd: 1.78 }
+  ],
+  'last': [
+    { file: '841_Last_So_How_Was_That_Last.mp3', hit: 0.35, voiceEnd: 1.83 },
+    { file: '842_Last_Did_You_Enjoy_The_Last.mp3', hit: 1.33, voiceEnd: 3.53 },
+    { file: '843_Last_Do_You_Miss_The_Last.mp3', hit: 1.01, voiceEnd: 2.91 },
+    { file: '844_Last_Before_This_One_Starts_Did.mp3', hit: 0.22, voiceEnd: 2.67 },
+    { file: '845_Last_Thumbs_Up_Or_Down_For.mp3', hit: 0.35, voiceEnd: 1.95 },
+    { file: '846_Last_How_Was_The_Last_Song.mp3', hit: 2.56, voiceEnd: 3.41 },
+    { file: '847_Last_Would_You_Like_To_Hear.mp3', hit: 0.97, voiceEnd: 2.95 },
+    { file: '848_Last_Quick_Question_Was_The_Last.mp3', hit: 0.22, voiceEnd: 2.31 },
+    { file: '849_Last_Tell_Me_Did_You_Like.mp3', hit: 0.35, voiceEnd: 1.94 },
+    { file: '850_Last_The_Last_Song_Is_Gone.mp3', hit: 1.34, voiceEnd: 3.47 },
+    { file: '851_Last_Rate_The_Last_One_While.mp3', hit: 1.01, voiceEnd: 3.12 },
+    { file: '852_Last_Did_They_Like_The_Last.mp3', hit: 1.52, voiceEnd: 2.38 },
+    { file: '853_Last_Weve_Got_A_Moment_How.mp3', hit: 0.35, voiceEnd: 2.45 },
+    { file: '854_Last_One_Tap_And_Well_Know.mp3', hit: 1.34, voiceEnd: 4.07 }
+  ],
+  'last:hit': [
+    { file: '855_Lasthit_That_Last_One_Was_Huge.mp3', hit: 0.22, voiceEnd: 2.58 },
+    { file: '856_Lasthit_Everybody_Knows_The_Last_One.mp3', hit: 0.35, voiceEnd: 3.11 },
+    { file: '857_Lasthit_The_Last_One_Still_A.mp3', hit: 1.33, voiceEnd: 2.92 },
+    { file: '858_Lasthit_Heard_The_Last_One_A.mp3', hit: 0.99, voiceEnd: 3.46 },
+    { file: '859_Lasthit_Did_They_Sing_The_Last.mp3', hit: 1.69, voiceEnd: 2.87 },
+    { file: '860_Lasthit_You_Sang_Along_Didnt_You.mp3', hit: 0.35, voiceEnd: 1.96 }
+  ],
+  'last:gem': [
+    { file: '861_Lastgem_Did_You_Know_The_Last.mp3', hit: 0.22, voiceEnd: 2.33 },
+    { file: '862_Lastgem_That_Last_One_Was_A.mp3', hit: 0.35, voiceEnd: 3.42 },
+    { file: '863_Lastgem_The_Last_One_Was_A.mp3', hit: 1.33, voiceEnd: 5.10 },
+    { file: '864_Lastgem_The_Last_Song_Was_A.mp3', hit: 0.97, voiceEnd: 3.72 },
+    { file: '865_Lastgem_New_To_You_That_Last.mp3', hit: 0.22, voiceEnd: 2.32 },
+    { file: '866_Lastgem_Nobody_Knew_The_Last_Song.mp3', hit: 1.78, voiceEnd: 2.66 },
+    { file: '867_Lastgem_Should_We_Dig_Up_More.mp3', hit: 1.34, voiceEnd: 3.42 }
+  ],
+  'last:liked': [
+    { file: '868_Lastliked_You_Loved_The_Last_One.mp3', hit: 1.34, voiceEnd: 3.25 },
+    { file: '869_Lastliked_So_Many_Likes_For_The.mp3', hit: 1.01, voiceEnd: 3.55 },
+    { file: '870_Lastliked_The_Last_One_Was_A.mp3', hit: 0.22, voiceEnd: 2.33 },
+    { file: '871_Lastliked_That_Last_Song_Made_You.mp3', hit: 0.35, voiceEnd: 2.85 },
+    { file: '872_Lastliked_You_Really_Liked_That_One.mp3', hit: 1.34, voiceEnd: 2.90 }
+  ],
+  'last:fast': [
+    { file: '873_Lastfast_That_Last_One_Was_Fast.mp3', hit: 0.35, voiceEnd: 2.54 },
+    { file: '874_Lastfast_Did_You_Survive_The_Last.mp3', hit: 1.33, voiceEnd: 3.77 },
+    { file: '875_Lastfast_Was_The_Last_One_Too.mp3', hit: 0.97, voiceEnd: 3.16 },
+    { file: '876_Lastfast_Catch_Your_Breath_How_Was.mp3', hit: 0.22, voiceEnd: 2.12 },
+    { file: '877_Lastfast_Slow_Down_Now_Was_That.mp3', hit: 0.35, voiceEnd: 3.00 }
+  ],
+  'last:slow': [
+    { file: '878_Lastslow_That_Last_One_Was_Soft.mp3', hit: 0.35, voiceEnd: 3.89 },
+    { file: '879_Lastslow_The_Last_One_Was_A.mp3', hit: 1.34, voiceEnd: 3.72 },
+    { file: '880_Lastslow_Was_The_Last_One_Too.mp3', hit: 0.97, voiceEnd: 3.14 },
+    { file: '881_Lastslow_Still_Dreaming_How_Was_The.mp3', hit: 0.80, voiceEnd: 3.88 },
+    { file: '882_Lastslow_A_Quiet_Moment_That_Last.mp3', hit: 0.35, voiceEnd: 2.91 }
   ]
 };

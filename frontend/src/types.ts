@@ -1,6 +1,8 @@
 export type DjTransitionMode = 'echo_out' | 'bass_swap' | 'beat_roll' | 'filter_sweep';
 
 export interface RadioTrack {
+  /** What can be said about the song on air: 'hit', 'rock', '1980', 'slow'… (programme.cjs) */
+  about?: string[];
   /** People voted for it before, but it did not win then */
   wish?: boolean;
   id: string;
