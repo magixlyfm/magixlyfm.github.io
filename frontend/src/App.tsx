@@ -309,7 +309,7 @@ export default function App() {
       pulse(kind);
       if (isTunedInRef.current) djEngine.cue('near');
     });
-    socket.on('radio:moment', ({ event, pick }: { event: 'poll' | 'era' | 'style' | 'stay' | 'love' | 'oops'; pick: number }) => {
+    socket.on('radio:moment', ({ event, pick }: { event: 'poll' | 'era' | 'style' | 'stay' | 'love' | 'oops' | 'invite'; pick: number }) => {
       if (event === 'stay' || event === 'love') rise('love', event === 'love' ? 14 : 6);
       if (isTunedInRef.current) djEngine.speak(event, pick);
     });
@@ -357,7 +357,7 @@ export default function App() {
     pulse(now);
     const thanked = thankedRef.current;
     const play = radioStateRef.current?.currentTrack ? playOf(radioStateRef.current.currentTrack) : '';
-    if (play === thanked.play || Date.now() - thanked.at < 90000) return;
+    if (Date.now() - thanked.at < (play === thanked.play ? 25000 : 8000)) return;
     // The radio itself may have something to say to it, that comes first
     thankRef.current = window.setTimeout(() => {
       if (djEngine.speaking || radioStateRef.current?.poll) return;
@@ -421,6 +421,15 @@ export default function App() {
   }, [isTunedIn]);
   const power: Power = !isTunedIn ? 'off' : sounding ? 'on' : 'tuning';
 
+  // The spoken lines have a volume of their own
+  const [voice, setVoice] = useState<{ on: boolean; level: number }>(() => {
+    try { const v = JSON.parse(localStorage.getItem('magixly-fm-voice') || 'null'); if (v && typeof v.level === 'number') return { on: v.on !== false, level: Math.max(0.05, Math.min(1, v.level)) }; } catch { /* ignore */ }
+    return { on: true, level: 0.75 };
+  });
+  useEffect(() => {
+    djEngine.setVoice(voice.on ? voice.level : 0);
+    try { localStorage.setItem('magixly-fm-voice', JSON.stringify(voice)); } catch { /* ignore */ }
+  }, [voice]);
   const closeSettings = () => {
     setClosing(true);
     window.setTimeout(() => { setShowSettings(false); setClosing(false); }, 230);
@@ -482,7 +491,18 @@ export default function App() {
     setTrial(lines && play ? { play, lines } : null);
   };
 
-  const handleVoteSong = (trackId: string) => socketRef.current?.emit('vote:song', trackId);
+  /** Lets people hear what they have just set. */
+  const tryVoice = () => { if (isTunedIn && !djEngine.speaking) window.setTimeout(() => djEngine.cue('thanks'), 60); };
+  const votedRef = useRef(0);
+  const handleVoteSong = (trackId: string) => {
+    const mine = radioStateRef.current?.mySongVote;
+    socketRef.current?.emit('vote:song', trackId);
+    if (!isTunedIn) return;
+    djEngine.cue('pick');
+    if (mine === trackId || djEngine.speaking || Date.now() - votedRef.current < 15000) return;
+    votedRef.current = Date.now();
+    window.setTimeout(() => { if (!djEngine.speaking) djEngine.cue('voted'); }, 200);
+  };
   const handleSaveServer = () => {
     const clean = serverInput.trim().replace(/\/$/, '');
     if (!clean) return;
@@ -636,6 +656,18 @@ export default function App() {
         >
           <div className="fm-dialog" role="dialog" aria-modal="true" aria-labelledby="fm-settings-title">
             <h2 id="fm-settings-title">Nastavení</h2>
+
+            <div className="fm-voice" data-on={voice.on || undefined}>
+              <label htmlFor="fm-voice">Hlášky rádia <span key={String(voice.on)}>{voice.on ? `${Math.round(voice.level * 100)} %` : 'vypnuté'}</span></label>
+              <button type="button" className="fm-switch" role="switch" aria-checked={voice.on} aria-label="Hlášky rádia" onClick={() => setVoice(v => ({ ...v, on: !v.on }))}><i /></button>
+              <input
+                id="fm-voice" type="range" min={0.05} max={1} step={0.05} value={voice.level} disabled={!voice.on} className="fm-slider"
+                style={{ '--fill': `${(voice.level - 0.05) / 0.95 * 100}%` } as React.CSSProperties}
+                onChange={e => { const level = parseFloat(e.target.value); setVoice({ on: true, level }); }}
+                onPointerUp={tryVoice} onKeyUp={tryVoice}
+              />
+            </div>
+            <p>Jak nahlas rádio mluví. Vypnuté hlášky neuslyšíš, hudba a zvuky zůstanou.</p>
 
             <label htmlFor="fm-offset">
               Posun textu

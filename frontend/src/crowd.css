@@ -235,3 +235,16 @@
 @media (max-width: 859px) {
   .fm-player { background: color-mix(in oklab, var(--deep) 66%, transparent); }
 }
+
+/* Settings: how loud the radio speaks, and whether at all */
+.fm-voice { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px 16px; color: var(--tint); }
+.fm-dialog .fm-voice label { margin: 0; justify-content: flex-start; gap: 10px; color: #fff; }
+.fm-voice label span { font-weight: 500; color: var(--soft); animation: mo-roll-in 0.4s var(--ease); }
+.fm-voice .fm-slider { grid-column: 1 / -1; width: 100%; transition: opacity 0.35s; }
+.fm-voice .fm-slider:disabled { opacity: 0.3; cursor: default; }
+.fm-switch { width: 54px; height: 32px; padding: 4px; border-radius: 16px; background: var(--raised); transition: background-color 0.35s; }
+.fm-switch i { display: block; width: 24px; height: 24px; border-radius: 12px; background: var(--soft); transition: transform 0.45s var(--spring), background-color 0.35s, width 0.25s; }
+.fm-switch:active i { width: 29px; }
+.fm .fm-switch[aria-checked='true'] { background: var(--tint); }
+.fm-switch[aria-checked='true'] i { background: var(--deep); transform: translateX(22px); }
+.fm-switch[aria-checked='true']:active i { transform: translateX(17px); }

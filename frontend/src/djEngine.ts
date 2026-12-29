@@ -44,12 +44,28 @@ interface RunningMix {
 }
 
 // Spoken lines stand clearly above the music
-const VOICE_GAIN = 1.7;
-const VOICE_DUCK = 0.2;
+const VOICE_GAIN = 2.4;
+const VOICE_DUCK = 0.13;
+const CUE_GAIN = 2.4;
+/** Radio density for the voices: loud without a harsh edge, and never over the top. Takes in up to 4. */
+const DENSE = Float32Array.from({ length: 2049 }, (_, i) => 0.9 * Math.tanh((i / 1024 - 1) * 4 * 1.25));
+const USUAL = 0.75; // where the listener's own volume of the spoken lines stands at first
 const FX_GAIN = 0.5;
 
 const BASS_OUT = -32;   // dB
 const many = (name: string, n: number) => Array.from({ length: n }, (_, i) => `${name}${i}`);
+// What this listener has heard lately, the last one at the end
+const HEARD = 'magixly-fm-heard';
+let heard: string[] = [];
+try { heard = JSON.parse(localStorage.getItem(HEARD) || '[]'); } catch { /* ignore */ }
+if (!Array.isArray(heard)) heard = [];
+function remember(name: string) {
+  heard = [...heard.filter(h => h !== name), name].slice(-150);
+  try { localStorage.setItem(HEARD, JSON.stringify(heard)); } catch { /* ignore */ }
+}
+/** In a random order, to be taken from the end: first the ones never heard, then those heard the longest ago. */
+const freshest = <T,>(list: T[], nameOf: (x: T) => string): T[] =>
+  list.map(x => ({ x, at: heard.indexOf(nameOf(x)), r: Math.random() })).sort((a, b) => b.at - a.at || a.r - b.r).map(o => o.x);
 /** Short sounds for what people press (public/sweepers/ui). */
 const CUES = {
   like: ['like1', 'like2', 'like3', 'like4'],
@@ -57,11 +73,13 @@ const CUES = {
   undo: ['undo1', 'undo2'],
   pick: ['pick1', 'pick2'],
   near: ['near1', 'near2'],
-  thanks: ['say_nice', 'say_loveit', 'say_thanks', 'say_ohyes', ...many('say_thanks', 8)],
-  noted: ['say_gotit', 'say_noted', ...many('say_noted', 6)],
-  back: many('say_back', 7)
+  thanks: ['say_nice', 'say_loveit', 'say_thanks', 'say_ohyes', ...many('say_thanks', 20).filter(n => n !== 'say_thanks12')],
+  noted: ['say_gotit', 'say_noted', ...many('say_noted', 16)],
+  back: many('say_back', 16),
+  voted: many('say_vote', 14)
 };
 export type Cue = keyof typeof CUES;
+const isSpoken = (kind: Cue) => kind === 'thanks' || kind === 'noted' || kind === 'back' || kind === 'voted';
 
 /** The spoken lines for a change the listeners chose: which decade or style it is, if they said so. */
 const poolOf = (plan: MixPlan): SweeperPool | undefined => (plan.asked ? 'next' : plan.topic && plan.topic in SWEEPERS ? plan.topic as SweeperPool : plan.change);
@@ -107,6 +125,7 @@ export class MagixlyDjEngine {
   private echoDelay: DelayNode | null = null;
   private duckGain: GainNode | null = null;
   private limiter: DynamicsCompressorNode | null = null;
+  private voiceBus: GainNode | null = null; // spoken lines, before the limiter
   private masterGain: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
   private pcmBuf: Float32Array<ArrayBuffer> | null = null;
@@ -116,6 +135,7 @@ export class MagixlyDjEngine {
   private activeSweeper: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
   private sweeperToken = 0;
   private transitionCount = 0;
+  private voice = USUAL;  // 0 = nobody speaks
 
   public init(deckA: HTMLAudioElement, deckB: HTMLAudioElement) {
     if (this.ctx) return;
@@ -143,6 +163,12 @@ export class MagixlyDjEngine {
     const ceiling = ctx.createGain();
     ceiling.gain.value = 0.89;
     this.limiter.connect(ceiling).connect(this.masterGain);
+    this.voiceBus = ctx.createGain();
+    this.voiceBus.gain.value = 0.25;
+    const dense = ctx.createWaveShaper();
+    dense.curve = DENSE;
+    dense.oversample = '2x';
+    this.voiceBus.connect(dense).connect(this.limiter);
 
     this.duckGain = ctx.createGain();
     this.duckGain.connect(this.limiter);
@@ -228,7 +254,8 @@ export class MagixlyDjEngine {
     this.queueSweeper('fx');
     this.queueSweeper('transition');
     this.queueSweeper('whisper');
-    Object.values(CUES).flat().forEach(name => void this.loadCue(name));
+    // The spoken ones are many: only the one that comes next is ready
+    for (const kind of Object.keys(CUES) as Cue[]) if (!isSpoken(kind)) CUES[kind].forEach(name => void this.loadCue(name));
   }
 
   public resume() {
@@ -911,18 +938,12 @@ export class MagixlyDjEngine {
     }, 250);
   }
 
-  /** Picks the next sweeper from a shuffled bag, so none repeats until the whole pool has played. */
+  /** Picks the next sweeper: each one of its kind plays before any comes back, also after the page was closed. */
   private drawSweeper(pool: SweeperPool): Sweeper {
-    let bag = this.sweeperBags[pool];
-    if (!bag || bag.length === 0) {
-      bag = [...SWEEPERS[pool]];
-      for (let i = bag.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [bag[i], bag[j]] = [bag[j], bag[i]];
-      }
-      this.sweeperBags[pool] = bag;
-    }
-    return bag.pop()!;
+    if (!this.sweeperBags[pool]?.length) this.sweeperBags[pool] = freshest(SWEEPERS[pool], s => s.file);
+    const next = this.sweeperBags[pool]!.pop()!;
+    if (pool !== 'fx') remember(next.file);
+    return next;
   }
 
   /** Keeps one decoded sweeper per pool ready, so it fires exactly on the transition. */
@@ -969,7 +990,6 @@ export class MagixlyDjEngine {
   /** The spoken line the radio's owner plays for everybody: `pick` (0 to 1) makes it the same one everywhere. */
   private cues = new Map<string, Promise<AudioBuffer | null>>();
   private cueBags: Partial<Record<Cue, string[]>> = {};
-  private lastCue = '';
   private saying: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
   private nearAt = 0;
 
@@ -993,40 +1013,50 @@ export class MagixlyDjEngine {
       if (performance.now() - this.nearAt < 1200) return;
       this.nearAt = performance.now();
     }
-    let bag = this.cueBags[kind];
-    if (!bag?.length) {
-      const last = this.lastCue;
-      bag = this.cueBags[kind] = CUES[kind].map(n => ({ n, r: n === last ? 2 : Math.random() })).sort((a, b) => b.r - a.r).map(x => x.n); // taken from the end
-    }
-    const name = this.lastCue = bag.pop()!;
+    const spoken = isSpoken(kind);
+    if (spoken && !this.voice) return;
+    if (!this.cueBags[kind]?.length) this.cueBags[kind] = freshest(CUES[kind], n => n);
+    const name = this.cueBags[kind]!.pop()!;
+    remember(name);
     const asked = performance.now();
     const buffer = await this.loadCue(name);
-    if (!buffer || performance.now() - asked > 700) return;
+    if (spoken) this.cues.delete(name);
+    if (!buffer || performance.now() - asked > (spoken ? 1500 : 700)) return;
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     const gain = ctx.createGain();
+    if (spoken) gain.gain.value = CUE_GAIN * this.voice / USUAL;
     source.connect(gain);
-    gain.connect(this.limiter);
+    gain.connect(spoken && this.voiceBus ? this.voiceBus : this.limiter);
     source.start();
-    const spoken = kind === 'thanks' || kind === 'noted' || kind === 'back';
     // Two people never speak over each other
     if (spoken) { this.hush(); this.saying = { source, gain }; }
     source.onended = () => { gain.disconnect(); if (this.saying?.source === source) this.saying = null; };
     if (spoken && !this.activeSweeper) {
       const duck = this.duckGain.gain;
       duck.cancelScheduledValues(ctx.currentTime);
-      duck.setTargetAtTime(0.6, ctx.currentTime, 0.06);
-      duck.setTargetAtTime(1, ctx.currentTime + 0.75, 0.3);
+      duck.setTargetAtTime(this.duckTo(0.35), ctx.currentTime, 0.06);
+      duck.setTargetAtTime(1, ctx.currentTime + Math.max(0.75, buffer.duration - 0.7), 0.3);
     }
   }
 
-  private hush() {
+  private hush() { // somebody else is about to speak
     if (!this.ctx || !this.saying) return;
     this.saying.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
     this.saying = null;
   }
 
+  /** Quiet lines need the music to step back less. */
+  private duckTo(depth: number) { return 1 - (1 - depth) * Math.min(1, Math.sqrt(this.voice / USUAL)); }
+
+  /** How loud the spoken lines are, 0 to 1; 0 turns them off, the effects stay. */
+  public setVoice(level: number) {
+    this.voice = Math.max(0, Math.min(1, level));
+    if (!this.voice) { this.hush(); this.stopSweeper(); }
+  }
+
   public speak(pool: SweeperPool, pick: number) {
+    if (!this.voice) return;
     const list = SWEEPERS[pool];
     if (!list?.length) return;
     this.queueSweeper(pool, pickFrom(list, pick));
@@ -1056,9 +1086,9 @@ export class MagixlyDjEngine {
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     const gain = ctx.createGain();
-    gain.gain.value = pool === 'fx' ? FX_GAIN : VOICE_GAIN;
+    gain.gain.value = pool === 'fx' ? FX_GAIN : VOICE_GAIN * this.voice / USUAL;
     source.connect(gain);
-    gain.connect(this.limiter);
+    gain.connect(pool !== 'fx' && this.voiceBus ? this.voiceBus : this.limiter);
     source.start(start);
 
     const active = { source, gain };
@@ -1070,17 +1100,17 @@ export class MagixlyDjEngine {
 
     const duck = this.duckGain.gain;
     duck.cancelScheduledValues(ctx.currentTime);
-    duck.setTargetAtTime(pool === 'fx' ? 0.85 : VOICE_DUCK, start, 0.07);
+    duck.setTargetAtTime(pool === 'fx' ? 0.85 : this.duckTo(VOICE_DUCK), start, 0.07);
     duck.setTargetAtTime(1, release, 0.35);
   }
 
-  /** A soft effect that lands on the change; every fourth one speaks, alternating short lines and whispers. */
+  /** A soft effect that lands on the change; every other one speaks, unless the listener does not want it. */
   private playMixSweeper(plan: MixPlan, landAt: number) {
-    const change = poolOf(plan);
+    const change = this.voice ? poolOf(plan) : plan.change && 'fx';
     if (change) { void this.playSweeper(change, landAt, 2.5); return; }
     this.transitionCount++;
-    const speaks = this.transitionCount % 4 === 0;
-    const pool: SweeperPool = !speaks ? 'fx' : this.transitionCount % 8 === 0 ? 'transition' : 'whisper';
+    const speaks = this.voice > 0 && this.transitionCount % 2 === 0;
+    const pool: SweeperPool = !speaks ? 'fx' : (['transition', 'whisper', 'transition', 'station'] as const)[this.transitionCount / 2 % 4];
     // Two songs flowing together need no effect, and a late one would only get in the way
     if (!speaks && plan.kind === 'blend') return;
     const hit = this.sweeperQueue[pool]?.sweeper.hit ?? 0;
