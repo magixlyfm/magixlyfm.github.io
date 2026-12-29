@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent, KeyboardEvent, PointerEvent, ReactNode, RefObject } from 'react';
-import { ChevronDown, GripVertical, ListPlus, ListStart, LogOut, Mic2, MoreHorizontal, Music2, Play, Radio, RotateCcw, Search, SkipForward, Star, Trash2, TriangleAlert, Undo2, X } from 'lucide-react';
+import { ChevronDown, GripVertical, ListPlus, ListStart, LogOut, Mic2, MoreHorizontal, Music2, Play, Radio, RotateCcw, Search, SkipForward, Star, ThumbsDown, ThumbsUp, Trash2, TriangleAlert, Undo2, X } from 'lucide-react';
 import { getInitialBackendUrl, getOwnBackendUrl } from './serverUrl';
 import { useCoverTint } from './coverColor';
 import { Swap } from './motion';
@@ -9,7 +9,7 @@ import './admin.css';
 type List = 'favorite' | 'normal';
 type Filter = 'all' | List | 'removed';
 type Source = 'music' | 'youtube';
-type Sort = 'added' | 'name' | 'played' | 'year';
+type Sort = 'fits' | 'added' | 'name' | 'played' | 'year';
 
 /** What every song has, wherever it is shown. Without `list` it is not saved in the radio. */
 interface Tune {
@@ -22,7 +22,7 @@ interface Tune {
   duration?: number;
   music?: boolean;
 }
-interface Song extends Tune { list: List; year?: number; trending?: boolean; added?: number; played?: number }
+interface Song extends Tune { list: List; year?: number; trending?: boolean; added?: number; played?: number; taste?: 'liked' | 'disliked' }
 interface Found extends Tune { id: string; duration: number; album?: string; otherVersion?: string; played?: number }
 interface Queued extends Tune { uid: number; state: 'loading' | 'ready' | 'failed'; error?: string; now?: boolean; other?: boolean; duration: number }
 
@@ -33,6 +33,8 @@ interface Air {
   round: number;
   listeners: number;
   mood: string;
+  likes?: number;
+  dislikes?: number;
   current: (Tune & { id: string; duration: number }) | null;
   changingTo?: string;
   queue: Queued[];
@@ -43,7 +45,7 @@ interface Notice { text: string; kind?: 'bad' | 'warn'; undo?: () => void }
 
 const PAGE = 60;
 const SOURCES: [Source, string][] = [['music', 'YT Music'], ['youtube', 'YouTube']];
-const SORTS: [Sort, string][] = [['added', 'Naposledy přidané'], ['name', 'Podle interpreta'], ['played', 'Naposledy hrané'], ['year', 'Od nejnovějších']];
+const SORTS: [Sort, string][] = [['fits', 'Co se teď hodí'], ['added', 'Naposledy přidané'], ['name', 'Podle interpreta'], ['played', 'Naposledy hrané'], ['year', 'Od nejnovějších']];
 const SOURCE = 'magixly-fm-admin-source';
 const readSource = (): Source => { try { return localStorage.getItem(SOURCE) === 'youtube' ? 'youtube' : 'music'; } catch { return 'music'; } };
 const server = getInitialBackendUrl();
@@ -295,7 +297,8 @@ function Studio({ onSignedOut }: { onSignedOut: () => void }) {
   const [library, setLibrary] = useState<Song[] | null>(null);
   const [removed, setRemoved] = useState<Song[]>([]);
   const [filter, setFilter] = useState<Filter>('all');
-  const [sort, setSort] = useState<Sort>('added');
+  const [sort, setSort] = useState<Sort>('fits');
+  const [fits, setFits] = useState<{ on?: string; fits: Record<string, number> }>({ fits: {} }); // 0-100: how well a song would follow now
   const [query, setQuery] = useState('');
   const [shown, setShown] = useState(PAGE);
   const [found, setFound] = useState<Found[] | null>(null);
@@ -340,6 +343,16 @@ function Studio({ onSignedOut }: { onSignedOut: () => void }) {
     const timer = setInterval(() => { if (!document.hidden) void reloadAir(); }, 2000);
     return () => clearInterval(timer);
   }, [reloadAir]);
+
+  // With every new song (or another end of the queue) other songs fit
+  const last = [...(air?.queue || [])].reverse().find(s => s.state !== 'failed');
+  const follows = air ? `${air.round}|${last?.uid ?? ''}` : '';
+  useEffect(() => {
+    if (!follows) return;
+    let mine = true;
+    api<{ on?: string; fits: Record<string, number> }>('fits').then(d => { if (mine) setFits(d); }, () => {});
+    return () => { mine = false; };
+  }, [follows]);
 
   const current = air?.current;
   const tint = useCoverTint(current?.coverUrl, server);
@@ -393,14 +406,16 @@ function Studio({ onSignedOut }: { onSignedOut: () => void }) {
   const indexed = useMemo(() => {
     const byName = (a: Song, b: Song) => a.artist.localeCompare(b.artist, 'cs') || a.title.localeCompare(b.title, 'cs');
     const favourite = (s: Song) => (s.list === 'favorite' ? 0 : 1);
+    const fit = (s: Song) => fits.fits[s.key] || 0;
     const orders: Record<Sort, (a: Song, b: Song) => number> = {
+      fits: (a, b) => fit(b) - fit(a) || favourite(a) - favourite(b) || byName(a, b),
       added: (a, b) => (b.added || 0) - (a.added || 0) || favourite(a) - favourite(b) || byName(a, b),
       name: byName,
       played: (a, b) => (b.played || 0) - (a.played || 0) || byName(a, b),
       year: (a, b) => (b.year || 0) - (a.year || 0) || byName(a, b)
     };
     return [...(library || [])].sort(orders[sort]).map(s => ({ s, text: plain(`${s.artist} ${s.title} ${s.artist}`) }));
-  }, [library, sort]);
+  }, [library, sort, sort === 'fits' ? fits : null]);
   const favorites = useMemo(() => (library || []).filter(s => s.list === 'favorite').length, [library]);
   const visible = useMemo(() => {
     const words = isLink ? [] : plain(q).split(/\s+/).filter(Boolean);
@@ -523,6 +538,9 @@ function Studio({ onSignedOut }: { onSignedOut: () => void }) {
               {current.list ? star(current) : <button type="button" className="ad-star" disabled={busy.has(current.key)} onClick={() => save(current, 'favorite')} title="Uložit do oblíbených" aria-label={`Uložit ${current.title} do oblíbených`}><Star size={18} aria-hidden /></button>}
             </div>
             <Progress air={air} offset={offset} />
+            {((air.likes || 0) + (air.dislikes || 0)) > 0 && (
+              <p className="ad-crowd" role="status"><ThumbsUp size={17} aria-hidden /><b key={`l${air.likes}`} aria-label={`Líbí se: ${air.likes}`}>{air.likes}</b><ThumbsDown size={17} aria-hidden /><b key={`d${air.dislikes}`} aria-label={`Nelíbí se: ${air.dislikes}`}>{air.dislikes}</b></p>
+            )}
             <div className="ad-controls">
               <button type="button" className="ad-skip" disabled={busy.has('skip')} onClick={() => run('skip')}><SkipForward size={18} aria-hidden /> Přeskočit všem</button>
               <button type="button" className="ad-speak" disabled={busy.has('speak')} onClick={() => run('speak', 'Hláška hraje všem posluchačům.')}><Mic2 size={18} aria-hidden /> Hláška</button>
@@ -615,17 +633,20 @@ function Studio({ onSignedOut }: { onSignedOut: () => void }) {
                 </label>
               )}
             </div>
+            {library && sort === 'fits' && fits.on && filter !== 'removed' && !q && current && (
+              <p className="ad-after">Nahoře je, co by se hodilo po písničce <b>{(last || current).title}</b>.</p>
+            )}
             {!library ? <p>{notice?.kind === 'bad' ? '' : 'Načítám písničky…'}</p> : visible.length === 0 ? (
               <p>{q ? 'Uložená tu taková není.' : filter === 'removed' ? 'Nic odebraného tu není.' : 'Zatím tu nic není.'}</p>
             ) : (
-              <ul key={`${filter}${sort}`}>
+              <ul key={`${filter}${sort}${sort === 'fits' ? fits.on : ''}`}>
                 {visible.slice(0, limit).map(s => filter === 'removed' ? (
                   <li key={s.key} className="ad-row">
                     <Cover url={s.coverUrl} />
                     <Name song={s} />
                     <button type="button" className="ad-add ad-back" disabled={busy.has(s.key)} onClick={() => restore(s)} aria-label={`Vrátit ${s.title} do rádia`}><Undo2 size={18} aria-hidden /><span>Vrátit</span></button>
                   </li>
-                ) : row(s, <>{s.artist}{s.year ? `, ${s.year}` : ''}{s.trending ? <em>v žebříčcích</em> : null}</>, true))}
+                ) : row(s, <>{s.artist}{s.year ? `, ${s.year}` : ''}{sort === 'fits' && (fits.fits[s.key] || 0) >= 70 ? <em>skvěle sedí</em> : s.trending ? <em>v žebříčcích</em> : null}{s.taste ? <i>{s.taste === 'liked' ? 'lidi ji mají rádi' : 'lidem se nelíbí'}</i> : null}</>, true))}
               </ul>
             )}
             {visible.length > limit && <button type="button" className="ad-rest" onClick={() => setShown(n => n + PAGE)}>Ukázat další, celkem {count(visible.length)}</button>}

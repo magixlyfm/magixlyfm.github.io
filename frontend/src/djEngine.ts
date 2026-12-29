@@ -1,4 +1,5 @@
 import { SWEEPERS, type Sweeper, type SweeperPool } from './sweepers';
+import { every, later, sleep } from './ticker';
 import type { MixPlan } from './types';
 
 interface QueuedSweeper {
@@ -39,7 +40,7 @@ interface RunningMix {
   rate: number;         // speed of the new song during the mix
   started: boolean;     // the new song can be heard
   swapped: boolean;
-  onSwap: () => void;
+  onSwap: (deck: DeckId) => void;
 }
 
 // Spoken lines stand clearly above the music
@@ -48,6 +49,7 @@ const VOICE_DUCK = 0.2;
 const FX_GAIN = 0.5;
 
 const BASS_OUT = -32;   // dB
+const pickFrom = <T,>(list: T[], pick: number): T => list[Math.min(list.length - 1, Math.floor(pick * list.length))];
 const OPEN = 20000;
 const CLOSED = 20;
 
@@ -57,7 +59,6 @@ const KEEP_SONGS = 3;   // whole songs held in memory, about 4 MB each
 const NEAR = 0.35;      // right after tuning in: further than this (seconds) from the live broadcast means a jump
 const FAR = 0.9;        // later a different speed makes up for this much, because a jump can be heard
 
-const sleep = (ms: number) => new Promise<void>(resolve => window.setTimeout(resolve, ms));
 const curve = (fn: (x: number) => number) => Float32Array.from({ length: 65 }, (_, i) => fn(i / 64));
 const FADE_IN = curve(x => Math.sin(x * Math.PI / 2));
 const FADE_OUT = curve(x => Math.cos(x * Math.PI / 2));
@@ -202,7 +203,7 @@ export class MagixlyDjEngine {
     };
     this.decks = { A: makeDeck(deckA, true), B: makeDeck(deckB, false) };
 
-    window.setInterval(() => this.keepLive(), 500);
+    every(500, () => this.keepLive());
     // A phone call or a locked screen can stop the sound system
     document.addEventListener('visibilitychange', () => { if (!document.hidden && !this.decks![this.live].el.paused) this.resume(); });
 
@@ -443,6 +444,21 @@ export class MagixlyDjEngine {
    * Fetches the likely next song whole and puts it on the free deck. A song in memory can't be interrupted
    * by a weak signal, and the change can start at once.
    */
+  /** A locked phone may not let a second deck start. Then the one that already plays takes the new song over. */
+  private async refused(mix: RunningMix, url: string, swapAt: number, skip: boolean, error: unknown) {
+    if ((error as DOMException)?.name !== 'NotAllowedError' || mix.token !== this.mixToken) return;
+    if (!skip) await sleep(Math.max(0, (swapAt - this.ctx!.currentTime) * 1000 - 60));
+    if (mix.token !== this.mixToken) return;
+    this.cancelMix();
+    mix.onSwap(mix.from);
+    this.tune(mix.from, url, mix.plan.trimIn);
+  }
+
+  /** The deck that can be heard and what is on it. */
+  public onDeck(): { id: DeckId; url: string; mixing: boolean; silent: boolean } {
+    return { id: this.live, url: this.decks?.[this.live].url ?? '', mixing: this.running !== null, silent: this.decks?.[this.live].el.paused ?? false };
+  }
+
   public preload(url: string) {
     this.upNext = url;
     if (!this.decks || this.running) return;
@@ -506,7 +522,7 @@ export class MagixlyDjEngine {
    * Mixes the song at `url` in. Returns the deck it plays on.
    * onSwap is called when the new song takes over.
    */
-  public mix(url: string, plan: MixPlan, skip: boolean, onSwap: () => void): DeckId {
+  public mix(url: string, plan: MixPlan, skip: boolean, onSwap: (deck: DeckId) => void): DeckId {
     if (!this.decks || !this.ctx) return this.live;
     this.resume();
 
@@ -532,6 +548,8 @@ export class MagixlyDjEngine {
     const to: DeckId = from === 'A' ? 'B' : 'A';
     const mix: RunningMix = { token: this.mixToken, from, to, plan, at: plan.at, rate: 1, started: false, swapped: false, onSwap };
     this.running = mix;
+    // Its spoken line has to be here in time
+    if (plan.change) this.queueSweeper(plan.change, pickFrom(SWEEPERS[plan.change], plan.pick ?? 0));
     void this.perform(mix, url, skip);
     return to;
   }
@@ -601,7 +619,7 @@ export class MagixlyDjEngine {
         this.playMixSweeper(plan, swapAt - ctx.currentTime);
         await sleep(Math.max(0, (landing.startAt - ctx.currentTime) * 1000 - 12));
         if (!alive()) return;
-        inc.el.play().catch(() => {});
+        inc.el.play().catch(e => void this.refused(mix, url, swapAt, skip, e));
         mix.started = true;
         void this.follow(mix);
         return;
@@ -619,7 +637,7 @@ export class MagixlyDjEngine {
     this.playMixSweeper(plan, swapAt - ctx.currentTime);
     await sleep(Math.max(0, (swapAt - lead - ctx.currentTime) * 1000 - 12));
     if (!alive()) return;
-    inc.el.play().catch(() => {});
+    inc.el.play().catch(e => void this.refused(mix, url, swapAt, skip, e));
     mix.started = true;
     void this.follow(mix);
   }
@@ -695,7 +713,32 @@ export class MagixlyDjEngine {
     this.echoDelay!.delayTime.setValueAtTime(Math.min(2.4, beat * 0.75), now);
 
     let tail: number;
-    if (plan.beats > 0) {
+    if (plan.change === 'up') {
+      // The old song climbs away over two bars and the new one drops with full force
+      tail = 0.05;
+      line(out.highpass.frequency, CLOSED, T - 8 * beat, 900, T, true);
+      line(out.reverb.gain, 0, T - 4 * beat, 0.5, T);
+      out.reverb.gain.linearRampToValueAtTime(0, T + 0.04);
+      line(out.fader.gain, 1, T - 0.015, 0, T + 0.02);
+      line(inc.fader.gain, 0, T - 0.02, 1, T);
+    } else if (plan.change === 'down') {
+      // The old song sinks under water into a large room, the new one slowly comes out of it
+      tail = Math.max(0.4, Math.min(left, 4));
+      line(out.lowpass.frequency, OPEN, T - 8 * beat, 420, T, true);
+      line(out.reverb.gain, 0, T - 8 * beat, 0.8, T);
+      out.reverb.gain.linearRampToValueAtTime(0, T + tail);
+      fade(out.fader.gain, FADE_OUT, T - beat, T + tail);
+      fade(inc.fader.gain, FADE_IN, T - 0.02, T + Math.min(3, tail));
+    } else if (plan.change === 'new') {
+      // The old song is cut off, for one beat only its echo is left, and then something else
+      tail = 0.05;
+      line(out.echo.gain, 0, T - 4 * beat, 1, T - 1.5 * beat);
+      line(out.highpass.frequency, CLOSED, T - 4 * beat, 300, T - beat, true);
+      line(out.fader.gain, 1, T - beat - 0.02, 0, T - beat);
+      out.echo.gain.setValueAtTime(1, Math.max(now + 0.01, T - 0.03));
+      out.echo.gain.linearRampToValueAtTime(0, T + 0.03);
+      line(inc.fader.gain, 0, T - 0.02, 1, T);
+    } else if (plan.beats > 0) {
       // Both songs in time: the new one comes in without bass, and the bass changes over on the "one"
       const start = hurry && mix.started ? now : Math.max(now, T - plan.beats * beat);
       tail = Math.max(0.4, Math.min(left, (plan.kind === 'blend' ? 8 : 4) * beat));
@@ -739,20 +782,20 @@ export class MagixlyDjEngine {
       fade(inc.fader.gain, FADE_IN, T - 0.02, T + Math.min(slow ? 2.5 : 1, tail));
     }
 
-    window.setTimeout(() => {
+    later(Math.max(0, (T - ctx.currentTime) * 1000), () => {
       if (mix.token !== this.mixToken) return;
       mix.swapped = true;
       this.live = mix.to;
-      mix.onSwap();
-    }, Math.max(0, (T - ctx.currentTime) * 1000));
-    window.setTimeout(() => {
+      mix.onSwap(mix.to);
+    });
+    later(Math.max(0, (T + tail - ctx.currentTime) * 1000 + 150), () => {
       if (mix.token !== this.mixToken) return;
       out.el.pause();
       this.resetDeck(out, 0);
       this.running = null;
       this.glideToNormal(inc.el);
       if (this.upNext && this.upNext !== inc.url) this.preload(this.upNext);
-    }, Math.max(0, (T + tail - ctx.currentTime) * 1000 + 150));
+    });
   }
 
   /** Keeps the new song's beat on the old one's, like a DJ with a hand on the jog wheel. */
@@ -872,7 +915,7 @@ export class MagixlyDjEngine {
   public speak(pool: SweeperPool, pick: number) {
     const list = SWEEPERS[pool];
     if (!list?.length) return;
-    this.queueSweeper(pool, list[Math.min(list.length - 1, Math.floor(pick * list.length))]);
+    this.queueSweeper(pool, pickFrom(list, pick));
     void this.playSweeper(pool);
   }
 
@@ -918,6 +961,7 @@ export class MagixlyDjEngine {
 
   /** A soft effect that lands on the change; every fourth one speaks, alternating short lines and whispers. */
   private playMixSweeper(plan: MixPlan, landAt: number) {
+    if (plan.change) { void this.playSweeper(plan.change, landAt, 2.5); return; }
     this.transitionCount++;
     const speaks = this.transitionCount % 4 === 0;
     const pool: SweeperPool = !speaks ? 'fx' : this.transitionCount % 8 === 0 ? 'transition' : 'whisper';

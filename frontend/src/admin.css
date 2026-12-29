@@ -237,3 +237,9 @@
 @keyframes ad-load { from { transform: translateX(-20%); } to { transform: translateX(170%); } }
 @keyframes ad-notice { from { opacity: 0; transform: translateY(40px) scale(0.94); } }
 @media (prefers-reduced-motion: reduce) { .ad *, .ad *::before, .ad *::after { animation-duration: 0.01ms !important; animation-delay: 0s !important; transition-duration: 0.01ms !important; } }
+
+/* What people think of the song on air, and what the list follows */
+.ad .ad-crowd { position: relative; display: flex; align-items: center; gap: 7px; margin: -4px 0 16px; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ad-crowd b { margin-right: 12px; display: inline-block; animation: mo-pop 0.5s var(--spring); }
+.ad .ad-after { margin: 2px 0 12px; font-size: 15px; color: var(--soft); }
+.ad-after b { color: #fff; font-weight: 650; }

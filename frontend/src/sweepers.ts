@@ -9,7 +9,9 @@ export interface Sweeper {
 }
 
 /** fx = no voice, only smooth risers and whooshes; the other pools contain spoken lines. */
-export type SweeperPool = 'fx' | 'transition' | 'whisper' | 'station';
+export type SweeperPool = 'fx' | 'transition' | 'whisper' | 'station'
+  /** What listeners do: the choice opens, the song changes (more energy, less, another style), it stays, it is loved. */
+  | 'poll' | 'up' | 'down' | 'new' | 'stay' | 'love';
 
 export const SWEEPERS: Record<SweeperPool, Sweeper[]> = {
   fx: [
@@ -74,5 +76,35 @@ export const SWEEPERS: Record<SweeperPool, Sweeper[]> = {
     { file: '12_Turn_It_Up.mp3', hit: 2.96, voiceEnd: 3.98 },
     { file: '13_The_Magic_Never_Stops.mp3', hit: 2.57, voiceEnd: 3.9 },
     { file: '16_Station_ID_Long.mp3', hit: 5.4, voiceEnd: 6.72 },
+  ],
+  poll: [
+    { file: '68_Vote_Not_Feeling_It.mp3', hit: 1.19, voiceEnd: 1.91 },
+    { file: '69_Vote_Time_To_Vote.mp3', hit: 0.45, voiceEnd: 2.27 },
+    { file: '70_Vote_Something_Else.mp3', hit: 1.69, voiceEnd: 2.42 },
+  ],
+  up: [
+    { file: '71_Up_Turn_Up_The_Energy.mp3', hit: 2.34, voiceEnd: 1.72 },
+    { file: '72_Up_Faster_Louder.mp3', hit: 2.28, voiceEnd: 1.62 },
+    { file: '73_Up_Hold_On_Tight.mp3', hit: 2.42, voiceEnd: 1.62 },
+  ],
+  down: [
+    { file: '74_Down_Slow_It_Down.mp3', hit: 2.77, voiceEnd: 2.07 },
+    { file: '75_Down_Just_Relax.mp3', hit: 3.17, voiceEnd: 2.47 },
+    { file: '76_Down_Take_It_Easy.mp3', hit: 1.99, voiceEnd: 1.39 },
+  ],
+  new: [
+    { file: '77_New_You_Asked_For_It.mp3', hit: 1.41, voiceEnd: 2.44 },
+    { file: '78_New_Switch_It_Up.mp3', hit: 2.06, voiceEnd: 1.40 },
+    { file: '79_New_Different.mp3', hit: 2.70, voiceEnd: 2.10 },
+    { file: '80_New_Plot_Twist.mp3', hit: 2.03, voiceEnd: 1.33 },
+  ],
+  stay: [
+    { file: '81_Stay_Keeping_This_One.mp3', hit: 0.33, voiceEnd: 1.26 },
+    { file: '82_Stay_The_Song_Stays.mp3', hit: 0.49, voiceEnd: 1.63 },
+  ],
+  love: [
+    { file: '83_Love_You_Love_This.mp3', hit: 1.12, voiceEnd: 2.01 },
+    { file: '84_Love_This_One_Is_A_Hit.mp3', hit: 0.86, voiceEnd: 1.94 },
+    { file: '85_Love_Good_Choice.mp3', hit: 0.22, voiceEnd: 1.10 },
   ],
 };

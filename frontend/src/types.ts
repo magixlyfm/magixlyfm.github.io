@@ -10,6 +10,22 @@ export interface RadioTrack {
   gain?: number;
   /** Tells two playings of the same song apart (songs from the owner's queue) */
   play?: number;
+  /** Why it is in the vote */
+  role?: 'sure' | 'rare' | 'other';
+}
+
+/** A way to go when people do not like the song: more energy, less, or another style. */
+export type Way = 'up' | 'down' | 'new';
+
+export interface Reactions { likes: number; dislikes: number; mine: 'like' | 'dislike' | null }
+
+export interface Poll {
+  until: number;
+  length: number;
+  options: { id: Way; track: RadioTrack }[];
+  counts: Record<string, number>;
+  mine: string | null;
+  result: Way | 'stay' | null;
 }
 
 /** How to go from one song to the next (made by backend/mix.cjs). */
@@ -27,6 +43,9 @@ export interface MixPlan {
   bars: number[];
   trimOut: number;
   trimIn: number;
+  /** The listeners changed the song: its own transition and spoken line (`pick` 0-1 chooses which) */
+  change?: Way;
+  pick?: number;
 }
 
 export interface RadioState {
@@ -44,6 +63,8 @@ export interface RadioState {
   mySongVote: string | null;
   listeners: number;
   history: RadioTrack[];
+  reactions?: Reactions;
+  poll?: Poll | null;
 }
 
 export interface LyricWord {

@@ -9,6 +9,8 @@ import { useCoverTint } from './coverColor';
 import { Lyrics, type SongClock } from './Lyrics';
 import { Wave, type Power } from './Wave';
 import { Swap, useDeparting } from './motion';
+import { ChangePoll, Floats, Reactions, type Float } from './Crowd';
+import { every } from './ticker';
 import { getInitialBackendUrl } from './serverUrl';
 import type { LyricLine, MixPlan, RadioState, RadioTrack } from './types';
 
@@ -51,6 +53,8 @@ function Cover({ url, serverUrl, alt = '' }: { url: string; serverUrl: string; a
   return <img src={src} alt={alt} referrerPolicy="no-referrer" onError={() => setFailedUrl(url)} />;
 }
 
+const ROLES = { sure: 'jistota', rare: 'méně známá', other: 'něco jiného' };
+
 function formatVotes(n: number): string {
   if (n === 1) return '1 hlas';
   if (n >= 2 && n <= 4) return `${n} hlasy`;
@@ -75,6 +79,16 @@ export default function App() {
   const [lyricsLoading, setLyricsLoading] = useState<boolean>(false);
   const [lyricsSynced, setLyricsSynced] = useState<boolean>(false);
   const [lyricsSource, setLyricsSource] = useState<string>('');
+
+  // Thumbs and hearts rising from the player
+  const [floats, setFloats] = useState<Float[]>([]);
+  const floatCount = useRef<number>(0);
+  const rise = (kind: Float['kind'], n = 1) => {
+    if (document.hidden) return;
+    const added = Array.from({ length: n }, () => ({ n: ++floatCount.current, kind }));
+    setFloats(f => [...f, ...added].slice(-24));
+    window.setTimeout(() => setFloats(f => f.filter(x => !added.includes(x))), 3100);
+  };
 
   const clientId = useMemo(() => getClientId(), []);
   const socketRef = useRef<Socket | null>(null);
@@ -176,8 +190,8 @@ export default function App() {
     if (!deckARef.current || !deckBRef.current) return;
     djEngine.init(deckARef.current, deckBRef.current);
     waitingForSwapRef.current = !skip;
-    const deck = djEngine.mix(streamUrl(serverUrl, track), plan, skip, () => {
-      activeDeckRef.current = deck;
+    const deck = djEngine.mix(streamUrl(serverUrl, track), plan, skip, onDeck => {
+      activeDeckRef.current = onDeck;
       waitingForSwapRef.current = false;
       if (heldStateRef.current) showState(heldStateRef.current);
     });
@@ -192,8 +206,55 @@ export default function App() {
       currentTrackIdRef.current = playOf(state.currentTrack);
       fetchLyricsForTrack(state.currentTrack);
     }
-    if (isTunedInRef.current && state.nextTrack) djEngine.preload(streamUrl(serverUrl, state.nextTrack));
+    if (isTunedInRef.current && state.nextTrack && !(state.poll && !state.poll.result)) djEngine.preload(streamUrl(serverUrl, state.nextTrack));
   };
+
+  /**
+   * Makes sure that what plays is what the radio plays. A locked phone may sleep through the order to change the
+   * song, or not let the second deck start; then the deck that already plays goes straight to the song on air.
+   */
+  const strayRef = useRef<{ since: number; url: string; asked: number }>({ since: 0, url: '', asked: 0 });
+  const stayWithRadio = async () => {
+    const stray = strayRef.current;
+    const now = Date.now();
+    if (!isTunedInRef.current || now - stray.asked < 2500) return;
+    stray.asked = now;
+    let state = heldStateRef.current || radioStateRef.current;
+    // With the screen off the live connection may be asleep, so the radio is asked directly
+    if (document.hidden || !socketRef.current?.connected) {
+      try {
+        const res = await fetch(`${serverUrl}/api/state?clientId=${encodeURIComponent(clientId)}`, { cache: 'no-store', signal: AbortSignal.timeout(6000) });
+        if (!res.ok) return;
+        state = await res.json();
+      } catch { return; }
+    }
+    if (!state?.currentTrack || !isTunedInRef.current) return;
+    const url = streamUrl(serverUrl, state.currentTrack);
+    const deck = djEngine.onDeck();
+    // The right song that stands still counts as well
+    if (deck.url === url && !deck.silent) { stray.since = 0; return; }
+    if (!stray.since || stray.url !== url) { stray.since = now; stray.url = url; return; }
+    if (now - stray.since < (!document.hidden ? 14000 : deck.mixing ? 9000 : 4500)) return;
+    stray.since = 0;
+    djEngine.cancelMix();
+    waitingForSwapRef.current = false;
+    // A deck that was not let to start is no use, the other one has already played
+    activeDeckRef.current = deck.silent ? (deck.id === 'A' ? 'B' : 'A') : deck.id;
+    mixTrackRef.current = playOf(state.currentTrack);
+    showState(state);
+    tuneToLive(state.currentTrack);
+  };
+  const stayRef = useRef(stayWithRadio);
+  stayRef.current = stayWithRadio;
+  useEffect(() => {
+    if (!isTunedIn) return;
+    const check = () => void stayRef.current();
+    const stop = every(3000, check);
+    // The playing song itself keeps calling, even when every timer sleeps
+    const decks = [deckARef.current, deckBRef.current];
+    decks.forEach(d => d?.addEventListener('timeupdate', check));
+    return () => { stop(); decks.forEach(d => d?.removeEventListener('timeupdate', check)); };
+  }, [isTunedIn]);
 
   useEffect(() => {
     const socket = io(serverUrl, {
@@ -208,7 +269,7 @@ export default function App() {
     const woken = () => { if (!document.hidden) { if (clockRef.current) clockRef.current.at = -Infinity; void compareClocks(3); } };
     document.addEventListener('visibilitychange', woken);
 
-    socket.on('connect', () => setConnected(true));
+    socket.on('connect', () => { setConnected(true); if (isTunedInRef.current) socket.emit('tuned', true); });
     socket.on('disconnect', () => setConnected(false));
     socket.on('connect_error', () => setConnected(false));
 
@@ -242,10 +303,18 @@ export default function App() {
       if (isTunedInRef.current) djEngine.speak(pool, pick);
     });
 
+    // What listeners do together (backend/crowd.cjs)
+    socket.on('radio:reaction', ({ kind }: { kind: 'like' | 'dislike' }) => rise(kind));
+    socket.on('radio:moment', ({ event, pick }: { event: 'poll' | 'stay' | 'love'; pick: number }) => {
+      if (event !== 'poll') rise('love', event === 'love' ? 14 : 6);
+      if (isTunedInRef.current) djEngine.speak(event, pick);
+    });
+
     socket.on('radio:mix', (evt: { roundId: number; nextTrack: RadioTrack; skip: boolean; mix: MixPlan }) => {
       if (!evt?.nextTrack || !evt.mix) return;
       mixRoundRef.current = evt.roundId;
       mixTrackRef.current = playOf(evt.nextTrack);
+      if (evt.mix.change) rise(evt.mix.change, 12);
       if (isTunedInRef.current) mixIn(evt.nextTrack, evt.mix, evt.skip);
     });
 
@@ -262,6 +331,16 @@ export default function App() {
       socketRef.current = null;
     };
   }, [serverUrl, clientId]);
+
+  // Only those who listen have a say
+  useEffect(() => { socketRef.current?.emit('tuned', isTunedIn); }, [isTunedIn, serverUrl]);
+  // The song that leads the joint choice is loaded ahead, so the change can come in time
+  const poll = isTunedIn ? radioState?.poll : null;
+  const leading = poll && !poll.result
+    ? poll.options.reduce((a, b) => ((poll.counts[b.id] || 0) > (poll.counts[a.id] || 0) ? b : a)).track
+    : null;
+  const leadingUrl = leading ? streamUrl(serverUrl, leading) : '';
+  useEffect(() => { if (leadingUrl) djEngine.preload(leadingUrl); }, [leadingUrl]);
 
   useEffect(() => {
     djEngine.setVolume(muted ? 0 : volume);
@@ -330,6 +409,23 @@ export default function App() {
     }
   };
 
+  // The phone knows this is music: cover and name on the locked screen, and it does not put the page to sleep
+  const toggleRef = useRef(handleTuneInToggle);
+  toggleRef.current = handleTuneInToggle;
+  const onAir = radioState?.currentTrack;
+  useEffect(() => {
+    const session = navigator.mediaSession;
+    if (!session || typeof MediaMetadata === 'undefined') return;
+    session.playbackState = isTunedIn ? 'playing' : 'paused';
+    if (!isTunedIn || !onAir) return;
+    session.metadata = new MediaMetadata({ title: onAir.title, artist: onAir.artist, album: 'Magixly FM', artwork: onAir.coverUrl ? [{ src: onAir.coverUrl, sizes: '500x500' }] : [] });
+    const set = (action: MediaSessionAction, run: (() => void) | null) => { try { session.setActionHandler(action, run); } catch { /* not known here */ } };
+    set('play', () => { if (!isTunedInRef.current) toggleRef.current(); else djEngine.resume(); });
+    set('pause', () => { if (isTunedInRef.current) toggleRef.current(); });
+    // Live radio: no jumping about in the song
+    for (const a of ['seekbackward', 'seekforward', 'seekto', 'previoustrack', 'nexttrack'] as MediaSessionAction[]) set(a, null);
+  }, [isTunedIn, onAir?.id, onAir?.title]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const handleVoteSong = (trackId: string) => socketRef.current?.emit('vote:song', trackId);
   const handleSaveServer = () => {
     const clean = serverInput.trim().replace(/\/$/, '');
@@ -359,7 +455,7 @@ export default function App() {
   const shownVolume = muted ? 0 : volume;
 
   return (
-    <div className="fm" data-power={power} style={{ '--hue': tint.hue, '--strength': tint.strength } as React.CSSProperties}>
+    <div className="fm" data-power={power} data-poll={poll ? '' : undefined} style={{ '--hue': tint.hue, '--strength': tint.strength } as React.CSSProperties}>
       <div className="fm-bg" aria-hidden="true">
         {covers.map(c => <Cover key={c.id} url={largeCover(c.url)} serverUrl={serverUrl} />)}
       </div>
@@ -418,7 +514,7 @@ export default function App() {
                   </span>
                   <em>
                     {isMine && <Check size={16} strokeWidth={3} aria-label="Tvůj hlas" />}
-                    {votes > 0 && <b key={votes}>{formatVotes(votes)}</b>}
+                    {votes > 0 ? <b key={votes}>{formatVotes(votes)}</b> : cand.role && <small>{ROLES[cand.role]}</small>}
                   </em>
                 </button>
               </li>
@@ -426,6 +522,9 @@ export default function App() {
           })}
         </ul>}
       </section>
+
+      <ChangePoll poll={poll} song={current ? `${current.artist}, ${current.title}` : ''} now={serverNow} onChoose={id => socketRef.current?.emit('poll:choose', id)} />
+      <Floats items={floats} />
 
       <section className="fm-player" aria-label="Přehrávač">
         <Wave songId={current?.id || ''} serverUrl={serverUrl} duration={radioState?.duration || 0} readClock={readPosition} power={power} />
@@ -437,6 +536,7 @@ export default function App() {
             </i>
             <Swap text={power === 'off' ? 'Naladit rádio' : power === 'tuning' ? 'Ladím' : 'Vypnout'} />
           </button>
+          <Reactions counts={radioState?.reactions} shown={isTunedIn && Boolean(radioState?.reactions)} onReact={kind => socketRef.current?.emit('react', kind)} />
         </div>
         <div className="fm-meta">
           <Swap as="h1" className="fm-title" text={current?.title || (connected ? 'Chystá se první písnička' : 'Rádio je offline')} />
