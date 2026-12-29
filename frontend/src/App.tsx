@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { io, Socket } from 'socket.io-client';
 import {
   Play, Pause, Volume2, VolumeX,
-  Minus, Plus
+  Minus, Plus, Settings2
 } from 'lucide-react';
 import { djEngine } from './djEngine';
 import { useCoverTint } from './coverColor';
@@ -526,10 +526,10 @@ export default function App() {
           />
           <button
             type="button"
-            className="fm-textbtn"
+            className="fm-headbtn"
             onClick={() => { setServerInput(serverUrl); setShowSettings(true); }}
           >
-            Nastavení
+            <Settings2 size={18} aria-hidden />Nastavení
           </button>
         </div>
       </header>

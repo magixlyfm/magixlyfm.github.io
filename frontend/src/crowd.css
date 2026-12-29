@@ -125,6 +125,11 @@
 
 /* Something is wrong with the lyrics: a card that drops from the header, away from the text */
 .fm-head { position: relative; z-index: 7; }
+.fm-tools { gap: 10px; }
+.fm-headbtn { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px 0 12px; border-radius: 22px; background: var(--deep); color: var(--soft); font-size: 15px; font-weight: 600; white-space: nowrap; transition: color 0.3s, background-color 0.3s, transform 0.5s var(--ease); }
+.fm-headbtn svg { flex: none; transition: transform 0.5s var(--spring); }
+.fm-headbtn:active { transform: scale(0.95); transition-duration: 0.3s, 0.3s, 0.12s; }
+.fm-headbtn[aria-expanded='true'] { color: #fff; background: var(--raised); }
 .fm-help { position: relative; font-size: 15px; line-height: 1.4; transition: opacity 0.4s, transform 0.6s var(--ease), visibility 0s; }
 .fm-help[data-shown='false'] { opacity: 0; visibility: hidden; transform: translateX(12px); transition: opacity 0.3s, transform 0.4s var(--ease), visibility 0s 0.3s; }
 .fm-help-card { position: absolute; right: -12px; top: calc(100% + 10px); width: 330px; overflow: clip; overflow-clip-margin: 70px; border-radius: 16px; background: var(--deep); color: #fff; transform-origin: calc(100% - 50px) 0; transition: opacity 0.35s, transform 0.6s var(--ease), visibility 0s, background-color 1.4s ease; }
@@ -171,6 +176,8 @@
 .fm-help-thanks b { display: block; }
 .fm-help-thanks span span { color: var(--soft); }
 @media (hover: hover) {
+  .fm-headbtn:hover { color: #fff; background: var(--raised); }
+  .fm-headbtn:hover svg { transform: scale(1.12) rotate(-6deg); }
   .fm-help-x:hover { color: #fff; transform: rotate(90deg); }
   .fm-help-row:hover { background: rgba(255, 255, 255, 0.09); }
   .fm-help-row:hover i { transform: scale(1.08); }
@@ -181,8 +188,16 @@
 .fm-poll li:nth-child(5) { animation-delay: 0.28s; }
 .fm-poll li:nth-child(n + 6) { animation-delay: 0.35s; }
 @media (max-width: 859px) {
+  .fm-tools { gap: 6px; }
+  .fm .fm-headbtn { height: 40px; padding: 0 10px 0 8px; gap: 5px; font-size: 12.5px; letter-spacing: -0.01em; }
+  .fm-headbtn svg { width: 15px; height: 15px; }
   .fm-help { position: static; }
   .fm-help-card { left: 12px; right: 12px; width: auto; top: calc(100% - 34px); transform-origin: 80% 0; }
   .fm-poll .fm-song { padding-block: 4px; }
   .fm-poll .fm-song i { width: 44px; height: 44px; }
+}
+/* Narrow phones: the buttons stay beside the name */
+@media (max-width: 385px) {
+  .fm-headbtn svg { display: none; }
+  .fm .fm-headbtn { padding: 0 11px; }
 }

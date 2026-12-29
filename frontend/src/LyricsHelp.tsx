@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, MutableRefObject, ReactNode } from 'react';
-import { AudioLines, Heart, TextSearch, X } from 'lucide-react';
+import { AudioLines, Captions, Heart, TextSearch, X } from 'lucide-react';
 import { Roll, sparks } from './Crowd';
 import type { LyricLine } from './types';
 
@@ -192,7 +192,7 @@ export function LyricsHelp({ songId, shown, now, news, onCall, onVote, onLook, o
 
   return (
     <div className="fm-help" data-shown={shown} onKeyDown={e => { if (e.key === 'Escape' && open) close(); }}>
-      <button type="button" className="fm-textbtn" tabIndex={shown ? 0 : -1} aria-expanded={open} onClick={() => { if (step.at === 'closed') { onSound('pick'); setStep({ at: 'ask' }); } else if (step.at === 'ask') close(); }}>Nesedí text?</button>
+      <button type="button" className="fm-headbtn" tabIndex={shown ? 0 : -1} aria-expanded={open} onClick={() => { if (step.at === 'closed') { onSound('pick'); setStep({ at: 'ask' }); } else if (step.at === 'ask') close(); }}><Captions size={18} aria-hidden />Nesedí text?</button>
       <div ref={card} className="fm-help-card" data-open={open} role="status" inert={!open}>{last.current}</div>
     </div>
   );
