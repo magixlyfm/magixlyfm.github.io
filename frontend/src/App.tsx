@@ -12,7 +12,9 @@ import { Swap, useDeparting } from './motion';
 import { getInitialBackendUrl } from './serverUrl';
 import type { LyricLine, MixPlan, RadioState, RadioTrack } from './types';
 
-const streamUrl = (serverUrl: string, id: string) => `${serverUrl}/stream?id=${encodeURIComponent(id)}`;
+/** One playing of a song: the same one can be on twice in a row. */
+const playOf = (t: RadioTrack) => (t.play ? `${t.id}~${t.play}` : t.id);
+const streamUrl = (serverUrl: string, t: RadioTrack) => `${serverUrl}/stream?id=${encodeURIComponent(t.id)}${t.play ? `&play=${t.play}` : ''}`;
 
 function getInitialLyricOffset(): number {
   try {
@@ -140,7 +142,7 @@ export default function App() {
       });
       const res = await fetch(`${serverUrl}/api/lyrics?${q.toString()}`);
       const data = await res.json();
-      if (currentTrackIdRef.current !== track.id) return;
+      if (currentTrackIdRef.current !== playOf(track)) return;
       pending = Boolean(data.pending); // still being timed; lyrics:ready comes when it is done
       if (better && !data.success) {
         setLyrics([]);
@@ -152,7 +154,7 @@ export default function App() {
         setLyricsSource(data.source || '');
       }
     } catch { /* ignore */ } finally {
-      if (currentTrackIdRef.current === track.id) setLyricsLoading(pending);
+      if (currentTrackIdRef.current === playOf(track)) setLyricsLoading(pending);
     }
   };
 
@@ -163,10 +165,10 @@ export default function App() {
     djEngine.resume();
     djEngine.followLive(url => {
       const state = radioStateRef.current;
-      if (!state?.currentTrack || url !== streamUrl(serverUrl, state.currentTrack.id)) return null;
+      if (!state?.currentTrack || url !== streamUrl(serverUrl, state.currentTrack)) return null;
       return (serverNow() - state.startedAt) / 1000;
     });
-    djEngine.tune(activeDeckRef.current, streamUrl(serverUrl, track.id), track.gain ?? 1);
+    djEngine.tune(activeDeckRef.current, streamUrl(serverUrl, track), track.gain ?? 1);
   };
 
   /** Mixes the next song in. The page switches to it at the moment it takes over (at once after a skip). */
@@ -174,7 +176,7 @@ export default function App() {
     if (!deckARef.current || !deckBRef.current) return;
     djEngine.init(deckARef.current, deckBRef.current);
     waitingForSwapRef.current = !skip;
-    const deck = djEngine.mix(streamUrl(serverUrl, track.id), plan, skip, () => {
+    const deck = djEngine.mix(streamUrl(serverUrl, track), plan, skip, () => {
       activeDeckRef.current = deck;
       waitingForSwapRef.current = false;
       if (heldStateRef.current) showState(heldStateRef.current);
@@ -186,11 +188,11 @@ export default function App() {
     heldStateRef.current = null;
     radioStateRef.current = state;
     setRadioState(state);
-    if (state.currentTrack && state.currentTrack.id !== currentTrackIdRef.current) {
-      currentTrackIdRef.current = state.currentTrack.id;
+    if (state.currentTrack && playOf(state.currentTrack) !== currentTrackIdRef.current) {
+      currentTrackIdRef.current = playOf(state.currentTrack);
       fetchLyricsForTrack(state.currentTrack);
     }
-    if (isTunedInRef.current && state.nextTrack) djEngine.preload(streamUrl(serverUrl, state.nextTrack.id));
+    if (isTunedInRef.current && state.nextTrack) djEngine.preload(streamUrl(serverUrl, state.nextTrack));
   };
 
   useEffect(() => {
@@ -215,14 +217,14 @@ export default function App() {
         serverClockOffsetRef.current = state.serverNow - Date.now();
       }
       const track = state.currentTrack;
-      if (isTunedInRef.current && track && track.id !== currentTrackIdRef.current) {
+      if (isTunedInRef.current && track && playOf(track) !== currentTrackIdRef.current) {
         // The old song can still be heard for a moment: keep showing it until the decks change over
-        if (waitingForSwapRef.current && mixTrackRef.current === track.id) {
+        if (waitingForSwapRef.current && mixTrackRef.current === playOf(track)) {
           heldStateRef.current = state;
           return;
         }
         // The change was missed (the radio was restarted or the connection dropped): join the song on air
-        if (mixTrackRef.current !== track.id) {
+        if (mixTrackRef.current !== playOf(track)) {
           waitingForSwapRef.current = false;
           radioStateRef.current = state;
           tuneToLive(track);
@@ -233,7 +235,7 @@ export default function App() {
 
     socket.on('lyrics:ready', ({ id }: { id: string }) => {
       const track = radioStateRef.current?.currentTrack;
-      if (track && track.id === id && currentTrackIdRef.current === id) void fetchLyricsForTrack(track, true);
+      if (track && track.id === id && currentTrackIdRef.current === playOf(track)) void fetchLyricsForTrack(track, true);
     });
 
     socket.on('radio:speak', ({ pool, pick }: { pool: 'whisper' | 'station'; pick: number }) => {
@@ -243,7 +245,7 @@ export default function App() {
     socket.on('radio:mix', (evt: { roundId: number; nextTrack: RadioTrack; skip: boolean; mix: MixPlan }) => {
       if (!evt?.nextTrack || !evt.mix) return;
       mixRoundRef.current = evt.roundId;
-      mixTrackRef.current = evt.nextTrack.id;
+      mixTrackRef.current = playOf(evt.nextTrack);
       if (isTunedInRef.current) mixIn(evt.nextTrack, evt.mix, evt.skip);
     });
 
@@ -323,7 +325,7 @@ export default function App() {
       setIsTunedIn(false);
     } else {
       tuneToLive(radioState.currentTrack);
-      if (radioState.nextTrack) djEngine.preload(streamUrl(serverUrl, radioState.nextTrack.id));
+      if (radioState.nextTrack) djEngine.preload(streamUrl(serverUrl, radioState.nextTrack));
       setIsTunedIn(true);
     }
   };
@@ -381,13 +383,13 @@ export default function App() {
       </header>
 
       <section className="fm-lyrics" aria-label="Text písničky">
-        <Lyrics songId={current?.id || ''} lines={lyrics} synced={lyricsSynced} loading={lyricsLoading} source={lyricsSource} readClock={readLyricClock} />
+        <Lyrics songId={current ? playOf(current) : ''} lines={lyrics} synced={lyricsSynced} loading={lyricsLoading} source={lyricsSource} readClock={readLyricClock} />
       </section>
 
       <section className="fm-vote">
         <Swap as="h2" text={radioState?.chosenNext ? 'Jako další hraje' : 'Co má hrát dál?'} />
         {radioState?.chosenNext ? (
-          <div className="fm-song fm-chosen" key={radioState.chosenNext.id}>
+          <div className="fm-song fm-chosen" key={playOf(radioState.chosenNext)}>
             <Cover url={radioState.chosenNext.coverUrl} serverUrl={serverUrl} />
             <span>
               <b>{radioState.chosenNext.title}</b>

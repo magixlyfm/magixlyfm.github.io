@@ -8,6 +8,8 @@ export interface RadioTrack {
   coverUrl: string;
   /** Evens out the loudness of songs */
   gain?: number;
+  /** Tells two playings of the same song apart (songs from the owner's queue) */
+  play?: number;
 }
 
 /** How to go from one song to the next (made by backend/mix.cjs). */

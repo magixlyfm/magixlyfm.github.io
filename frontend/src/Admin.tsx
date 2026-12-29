@@ -1,41 +1,49 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
-import { ListStart, Mic2, Search, SkipForward, Star, Trash2, Undo2, X } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, FormEvent, KeyboardEvent, PointerEvent, ReactNode, RefObject } from 'react';
+import { ChevronDown, GripVertical, ListPlus, ListStart, LogOut, Mic2, MoreHorizontal, Music2, Play, Radio, RotateCcw, Search, SkipForward, Star, Trash2, TriangleAlert, Undo2, X } from 'lucide-react';
 import { getInitialBackendUrl, getOwnBackendUrl } from './serverUrl';
-import type { RadioState } from './types';
+import { useCoverTint } from './coverColor';
+import { Swap } from './motion';
 import './admin.css';
 
 type List = 'favorite' | 'normal';
 type Filter = 'all' | List | 'removed';
 type Source = 'music' | 'youtube';
+type Sort = 'added' | 'name' | 'played' | 'year';
 
-interface Song {
+/** What every song has, wherever it is shown. Without `list` it is not saved in the radio. */
+interface Tune {
   key: string;
   title: string;
   artist: string;
-  year?: number;
   coverUrl?: string;
-  list: List;
-  trending?: boolean;
-  added?: number;
-}
-
-/** A song from the internet; `list` says it is already in the radio. */
-interface Found {
-  key: string;
-  title: string;
-  artist: string;
-  duration: number;
-  coverUrl?: string;
-  id: string;
-  music?: boolean;
-  album?: string;
   list?: List;
-  otherVersion?: string;
+  id?: string;
+  duration?: number;
+  music?: boolean;
 }
+interface Song extends Tune { list: List; year?: number; trending?: boolean; added?: number; played?: number }
+interface Found extends Tune { id: string; duration: number; album?: string; otherVersion?: string; played?: number }
+interface Queued extends Tune { uid: number; state: 'loading' | 'ready' | 'failed'; error?: string; now?: boolean; duration: number }
+
+interface Air {
+  serverNow: number;
+  startedAt: number;
+  duration: number;
+  round: number;
+  listeners: number;
+  mood: string;
+  current: (Tune & { id: string; duration: number }) | null;
+  changingTo?: string;
+  queue: Queued[];
+  vote: (Tune & { id: string; votes: number; leads: boolean })[];
+  recent: (Tune & { id: string; at: number })[];
+}
+interface Notice { text: string; kind?: 'bad' | 'warn'; undo?: () => void }
 
 const PAGE = 60;
 const SOURCES: [Source, string][] = [['music', 'YT Music'], ['youtube', 'YouTube']];
+const SORTS: [Sort, string][] = [['added', 'Naposledy přidané'], ['name', 'Podle interpreta'], ['played', 'Naposledy hrané'], ['year', 'Od nejnovějších']];
 const SOURCE = 'magixly-fm-admin-source';
 const readSource = (): Source => { try { return localStorage.getItem(SOURCE) === 'youtube' ? 'youtube' : 'music'; } catch { return 'music'; } };
 const server = getInitialBackendUrl();
@@ -52,7 +60,6 @@ try {
 
 const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const count = (n: number) => n.toLocaleString('cs-CZ');
-const minutes = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 const readToken = () => { try { return localStorage.getItem(TOKEN) || ''; } catch { return ''; } };
 const small = (url?: string) => url?.replace(/\/\d+x\d+-/, '/120x120-').replace(/=w\d+-h\d+/, '=w120-h120');
 
@@ -75,8 +82,153 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
   return data as T;
 }
 
+const minutes = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const large = (url?: string) => url?.replace(/\/\d+x\d+-/, '/1000x1000-').replace(/=w\d+-h\d+/, '=w800-h800');
+const clock = (t: number) => new Date(t).toLocaleTimeString('cs-CZ', { hour: 'numeric', minute: '2-digit' });
+const songs = (n: number) => `${count(n)} ${n === 1 ? 'písnička' : n >= 2 && n <= 4 ? 'písničky' : 'písniček'}`;
+const people = (n: number) => `${count(n)} ${n === 1 ? 'posluchač' : n >= 2 && n <= 4 ? 'posluchači' : 'posluchačů'}`;
+const ago = (t: number) => {
+  const m = Math.round((Date.now() - t) / 60000);
+  if (m < 1) return 'před chvilkou';
+  if (m < 60) return `před ${m} min`;
+  if (m < 24 * 60) return `před ${Math.round(m / 60)} h`;
+  const d = Math.round(m / 1440);
+  return d === 1 ? 'včera' : `před ${d} dny`;
+};
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
+
 function Cover({ url }: { url?: string }) {
-  return url ? <img src={small(url)} alt="" referrerPolicy="no-referrer" loading="lazy" width={48} height={48} /> : <span className="ad-nocover" />;
+  return url ? <img src={small(url)} alt="" referrerPolicy="no-referrer" loading="lazy" width={48} height={48} draggable={false} /> : <span className="ad-nocover"><Music2 size={18} aria-hidden /></span>;
+}
+
+function Name({ song, children }: { song: Tune; children?: ReactNode }) {
+  return <span className="ad-name"><b title={song.title}>{song.title}</b><span>{children ?? song.artist}</span></span>;
+}
+
+/** Rows glide to their new places when the order changes, and new ones grow in. */
+function useGlide(box: RefObject<HTMLElement | null>, order: string) {
+  const places = useRef<Map<string, number> | null>(null);
+  useLayoutEffect(() => {
+    const now = new Map<string, number>();
+    for (const el of box.current?.querySelectorAll<HTMLElement>('[data-glide]') || []) {
+      const id = el.dataset.glide!;
+      now.set(id, el.offsetTop);
+      if (!places.current || calm()) continue;
+      const before = places.current.get(id);
+      if (before === undefined) el.animate([{ opacity: 0, transform: 'translateX(-28px)' }, { opacity: 1, transform: 'none' }], { duration: 520, easing: EASE });
+      else if (before !== el.offsetTop) el.animate([{ transform: `translateY(${before - el.offsetTop}px)` }, { transform: 'none' }], { duration: 480, easing: EASE });
+    }
+    places.current = now;
+  }, [box, order]);
+}
+
+/** The cover flies from the list to the queue, so it is clear where the song went. */
+function fly(from: Element | null | undefined) {
+  const img = from?.closest('li')?.querySelector('img, .ad-nocover');
+  const target = [...document.querySelectorAll('[data-landing]')].find(el => el.getClientRects().length > 0);
+  if (!img || !target || calm()) return;
+  const a = img.getBoundingClientRect();
+  const b = target.getBoundingClientRect();
+  const y = Math.min(b.top, innerHeight - 60);
+  const ghost = img.cloneNode(true) as HTMLElement;
+  ghost.className = 'ad-ghost';
+  Object.assign(ghost.style, { left: `${a.left}px`, top: `${a.top}px`, width: `${a.width}px`, height: `${a.height}px` });
+  document.querySelector('.ad')!.append(ghost);
+  const dx = b.left - a.left, dy = y - a.top;
+  ghost.animate([
+    { transform: 'none', opacity: 1 },
+    { transform: `translate(${dx * 0.45}px, ${dy * 0.45 - 70}px) scale(1.35) rotate(-6deg)`, opacity: 1, offset: 0.45 },
+    { transform: `translate(${dx}px, ${dy}px) scale(0.7)`, opacity: 0.2 }
+  ], { duration: 720, easing: 'cubic-bezier(0.45, 0.05, 0.25, 1)' }).onfinish = () => {
+    ghost.remove();
+    target.animate([{ transform: 'none' }, { transform: 'scale(1.08)' }, { transform: 'none' }], { duration: 380, easing: 'ease-out' });
+  };
+}
+
+/** The queue: drag a song by its handle, or move it with the arrow keys. */
+function QueueList({ items, starts, act }: { items: Queued[]; starts: number[]; act: (path: string, body: object, undo?: string) => void }) {
+  const box = useRef<HTMLUListElement>(null);
+  const [drag, setDrag] = useState<{ uid: number; from: number; to: number; by: number; start: number; row: number } | null>(null);
+  // Shown in the new order at once; the radio confirms it a moment later
+  const [asked, setAsked] = useState<{ order: number[]; of: Queued[] } | null>(null);
+  const shown = useMemo(() => {
+    if (!asked || asked.of !== items) return items;
+    return asked.order.map(uid => items.find(i => i.uid === uid)!).filter(Boolean);
+  }, [items, asked]);
+  useGlide(box, drag ? 'drag' : shown.map(i => i.uid).join());
+
+  const place = (uid: number, to: number) => {
+    const from = shown.findIndex(i => i.uid === uid);
+    if (to < 0 || to >= shown.length || to === from) return;
+    const order = shown.map(i => i.uid).filter(u => u !== uid);
+    order.splice(to, 0, uid);
+    setAsked({ order, of: items });
+    act('queue/move', { uid, to });
+  };
+  const grab = (e: PointerEvent<HTMLButtonElement>, uid: number, from: number) => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDrag({ uid, from, to: from, by: 0, start: e.clientY, row: e.currentTarget.closest('li')!.offsetHeight });
+  };
+  const pull = (e: PointerEvent) => setDrag(d => {
+    if (!d) return d;
+    const by = Math.max(-d.from * d.row, Math.min((shown.length - 1 - d.from) * d.row, e.clientY - d.start));
+    return { ...d, by, to: d.from + Math.round(by / d.row) };
+  });
+  const drop = () => { if (drag) { setDrag(null); place(drag.uid, drag.to); } };
+  const keys = (e: KeyboardEvent, uid: number, at: number) => {
+    const step = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+    if (step) { e.preventDefault(); place(uid, at + step); }
+  };
+  const shift = (i: number) => {
+    if (!drag || i === drag.from) return 0;
+    if (i > drag.from && i <= drag.to) return -drag.row;
+    if (i < drag.from && i >= drag.to) return drag.row;
+    return 0;
+  };
+
+  return (
+    <ul ref={box} className="ad-queue" data-dragging={Boolean(drag)}>
+      {shown.map((s, i) => {
+        const held = drag?.uid === s.uid;
+        return (
+          <li key={s.uid} data-glide={s.uid} data-held={held} data-state={s.state} style={drag ? { transform: `translateY(${held ? drag.by : shift(i)}px)` } : undefined}>
+            <button type="button" className="ad-grip" onPointerDown={e => grab(e, s.uid, i)} onPointerMove={pull} onPointerUp={drop} onPointerCancel={() => setDrag(null)} onKeyDown={e => keys(e, s.uid, i)} aria-label={`Přesunout ${s.title}, šipkami nahoru a dolů`} title="Přetáhni jinam"><GripVertical size={18} /></button>
+            <Cover url={s.coverUrl} />
+            <Name song={s}>
+              {s.state === 'failed' ? <em>{s.error}</em> : s.now ? 'Pustí se, jakmile se stáhne' : s.state === 'loading' ? 'Stahuje se' : <>{s.artist}, asi v {clock(starts[i])}</>}
+            </Name>
+            {s.state === 'failed'
+              ? <button type="button" className="ad-icon" onClick={() => act('queue/retry', { uid: s.uid })} aria-label={`Zkusit znovu stáhnout ${s.title}`} title="Zkusit znovu"><RotateCcw size={17} /></button>
+              : <button type="button" className="ad-icon" disabled={s.now} onClick={() => act('queue/play', { uid: s.uid })} aria-label={`Pustit ${s.title} hned všem`} title="Pustit hned všem"><Play size={17} fill="currentColor" /></button>}
+            <button type="button" className="ad-icon" onClick={() => act('queue/remove', { uid: s.uid }, `${s.title} je z fronty pryč.`)} aria-label={`Vyhodit ${s.title} z fronty`} title="Vyhodit z fronty"><X size={18} /></button>
+            {s.state === 'loading' && <span className="ad-loading" aria-hidden />}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** How far the song is. Moves by itself, so nothing has to be drawn again and again. */
+function Progress({ air, offset }: { air: Air; offset: number }) {
+  const [, tick] = useState(0);
+  const bar = useRef<HTMLSpanElement>(null);
+  useEffect(() => { const t = setInterval(() => tick(n => n + 1), 1000); return () => clearInterval(t); }, []);
+  const at = Math.max(0, Math.min(air.duration, (Date.now() + offset - air.startedAt) / 1000));
+  useEffect(() => {
+    const now = Math.max(0, Math.min(air.duration, (Date.now() + offset - air.startedAt) / 1000));
+    const run = bar.current?.animate([{ transform: `scaleX(${now / air.duration})` }, { transform: 'scaleX(1)' }], { duration: Math.max(1, (air.duration - now) * 1000), fill: 'forwards' });
+    return () => run?.cancel();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [air.startedAt, air.duration]);
+  return (
+    <div className="ad-progress">
+      <span className="ad-track"><span ref={bar} /></span>
+      <span>{minutes(at)}</span><span>{minutes(air.duration)}</span>
+    </div>
+  );
 }
 
 function Login({ onDone }: { onDone: () => void }) {
@@ -116,7 +268,7 @@ function Login({ onDone }: { onDone: () => void }) {
 
   return (
     <form className="ad-login" onSubmit={submit}>
-      <h1>{choosing ? 'Zvol si heslo' : 'Správa písniček'}</h1>
+      <h1>{choosing ? 'Zvol si heslo' : 'Správa rádia'}</h1>
       {choosing && !status.canChoose ? (
         <p>Heslo ještě není zvolené. Otevři tuhle stránku na počítači, kde běží rádio.</p>
       ) : status && (
@@ -139,123 +291,117 @@ function Login({ onDone }: { onDone: () => void }) {
   );
 }
 
-/** What is on air: skipping for everybody and the song picked to play next. */
-function OnAir({ state, reload, failed, done }: { state: RadioState | null; reload: () => Promise<void>; failed: (e: unknown) => void; done: (text: string) => void }) {
-  const [busy, setBusy] = useState(false);
-  const [, tick] = useState(0);
-  const offset = useMemo(() => (state ? state.serverNow - Date.now() : 0), [state]);
-  useEffect(() => { const t = setInterval(() => tick(n => n + 1), 1000); return () => clearInterval(t); }, []);
-
-  const run = async (path: string, text = '') => {
-    setBusy(true);
-    try { await api(path, {}); await reload(); if (text) done(text); } catch (e) { failed(e); }
-    setBusy(false);
-  };
-  const now = state?.currentTrack;
-  if (!state || !now) return null;
-  const at = Math.min(state.duration, Math.max(0, Math.floor((Date.now() + offset - state.startedAt) / 1000)));
-  const next = state.chosenNext || state.nextTrack;
-  const votes = Object.values(state.songVoteCounts).reduce((a, b) => a + b, 0);
-
-  return (
-    <section className="ad-air" aria-label="Vysílání">
-      <div className="ad-air-item">
-        <Cover url={now.coverUrl} />
-        <span className="ad-name">
-          <span>Teď hraje, {minutes(at)} z {minutes(Math.round(state.duration))}</span>
-          <b>{now.title}</b>
-          <span>{now.artist}</span>
-        </span>
-      </div>
-      <div className="ad-air-item">
-        <Cover url={next?.coverUrl} />
-        <span className="ad-name">
-          <span>{state.chosenNext ? 'Další, vybraná tebou' : votes > 0 ? 'Další, podle hlasování' : 'Další, podle algoritmu'}</span>
-          <b>{next?.title || 'Připravuje se'}</b>
-          <span>{next?.artist}</span>
-        </span>
-        {state.chosenNext && <button type="button" className="ad-icon" disabled={busy} onClick={() => run('next/cancel')} aria-label="Zrušit výběr další písničky" title="Zrušit výběr"><X size={18} /></button>}
-      </div>
-      <div className="ad-air-buttons">
-      <button type="button" className="ad-speak" disabled={busy} onClick={() => run('speak', 'Hláška hraje všem posluchačům.')}><Mic2 size={18} aria-hidden /> Pustit hlášku</button>
-      <button type="button" className="ad-skip" disabled={busy} onClick={() => run('skip')}><SkipForward size={18} aria-hidden /> Přeskočit pro všechny</button>
-      </div>
-    </section>
-  );
-}
-
-function Library({ onSignedOut }: { onSignedOut: () => void }) {
-  const [songs, setSongs] = useState<Song[] | null>(null);
+function Studio({ onSignedOut }: { onSignedOut: () => void }) {
+  const [library, setLibrary] = useState<Song[] | null>(null);
   const [removed, setRemoved] = useState<Song[]>([]);
   const [filter, setFilter] = useState<Filter>('all');
+  const [sort, setSort] = useState<Sort>('added');
   const [query, setQuery] = useState('');
   const [shown, setShown] = useState(PAGE);
   const [found, setFound] = useState<Found[] | null>(null);
   const [source, setSource] = useState<Source>(readSource);
   const [searching, setSearching] = useState(false);
   const [busy, setBusy] = useState<Set<string>>(new Set());
-  const [notice, setNotice] = useState<{ text: string; bad?: boolean; undo?: Song } | null>(null);
-  const [air, setAir] = useState<RadioState | null>(null);
-  const [choosing, setChoosing] = useState('');
+  const [open, setOpen] = useState('');
+  const [notice, setNotice] = useState<(Notice & { n: number }) | null>(null);
+  const [air, setAir] = useState<Air | null>(null);
+  const [tab, setTab] = useState<'songs' | 'air'>('songs');
   const searchBox = useRef<HTMLInputElement>(null);
+  const noticeCount = useRef(0);
+  const airAsked = useRef(0);
 
+  const say = useCallback((n: Notice | null) => setNotice(n && { ...n, n: ++noticeCount.current }), []);
   const failed = useCallback((err: unknown) => {
     const e = err as ApiError;
     if (e.status === 401) onSignedOut();
-    else setNotice({ text: e.message, bad: true });
-  }, [onSignedOut]);
+    else say({ text: e.message, kind: 'bad' });
+  }, [onSignedOut, say]);
 
   useEffect(() => {
-    api<{ songs: Song[]; removed: Song[] }>('songs').then(d => { setSongs(d.songs); setRemoved(d.removed); }, failed);
+    api<{ songs: Song[]; removed: Song[] }>('songs').then(d => { setLibrary(d.songs); setRemoved(d.removed); }, failed);
   }, [failed]);
 
+  // An answer that set out before the last change would bring the old state back for a moment
+  const showAir = useCallback((next: Air) => { airAsked.current++; setAir(next); }, []);
+  const failing = useRef(false);
   const reloadAir = useCallback(async () => {
-    try { const r = await fetch(`${server}/api/state`); if (r.ok) setAir(await r.json()); } catch { /* tried again in a moment */ }
-  }, []);
+    const mine = ++airAsked.current;
+    try {
+      const next = await api<Air>('air');
+      failing.current = false;
+      if (mine === airAsked.current) setAir(next);
+    } catch (e) {
+      if ((e as ApiError).status === 401 || !failing.current) failed(e);
+      failing.current = true;
+    }
+  }, [failed]);
   useEffect(() => {
     void reloadAir();
-    const timer = setInterval(reloadAir, 2500);
+    const timer = setInterval(() => { if (!document.hidden) void reloadAir(); }, 2000);
     return () => clearInterval(timer);
   }, [reloadAir]);
 
+  const current = air?.current;
+  const tint = useCoverTint(current?.coverUrl, server);
+  const offset = useMemo(() => (air ? air.serverNow - Date.now() : 0), [air]);
+  const covers = useRef<{ key: string; url: string }[]>([]);
+  if (current?.coverUrl && covers.current[covers.current.length - 1]?.url !== large(current.coverUrl)) {
+    covers.current = [...covers.current.slice(-1), { key: `${air!.round}`, url: large(current.coverUrl)! }];
+  }
+
+  const starts = useMemo(() => {
+    let t = air ? air.startedAt + air.duration * 1000 - offset : 0;
+    return (air?.queue || []).map(s => { const at = t; t += s.duration * 1000; return at; });
+  }, [air, offset]);
+  const playedAt = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const r of [...(air?.recent || [])].reverse()) m.set(r.key, r.at);
+    return m;
+  }, [air]);
+  const inQueue = useMemo(() => new Set((air?.queue || []).map(s => s.key)), [air]);
+
+  // ── Searching ──
   const q = query.trim();
   const isLink = /youtu\.?be/.test(q);
-
-  // Look on the internet a moment after the typing stops
   useEffect(() => {
-    setNotice(n => (n?.bad ? null : n));
+    setNotice(n => (n?.kind === 'bad' ? null : n));
     setFound(null);
     setShown(PAGE);
+    setOpen('');
     if (q.length < 2) { setSearching(false); return; }
-    let current = true;
+    let mine = true;
     setSearching(true);
+    // A moment after the typing stops
     const timer = setTimeout(() => {
       api<{ results: Found[] }>(`find?from=${source}&q=${encodeURIComponent(q)}`)
-        .then(d => { if (current) setFound(d.results); }, e => { if (current) failed(e); })
-        .finally(() => { if (current) setSearching(false); });
+        .then(d => { if (mine) setFound(d.results); }, e => { if (mine) failed(e); })
+        .finally(() => { if (mine) setSearching(false); });
     }, 600);
-    return () => { current = false; clearTimeout(timer); };
+    return () => { mine = false; clearTimeout(timer); };
   }, [q, source, failed]);
-
   const chooseSource = (s: Source) => {
     setSource(s);
     try { localStorage.setItem(SOURCE, s); } catch { /* ignore */ }
   };
 
   useEffect(() => {
-    if (!notice || notice.bad) return;
+    if (!notice || notice.kind === 'bad') return;
     const timer = setTimeout(() => setNotice(null), 7000);
     return () => clearTimeout(timer);
   }, [notice]);
 
   const indexed = useMemo(() => {
-    const order = (s: Song) => (s.list === 'favorite' ? 0 : 1);
-    return (songs || [])
-      .map(s => ({ s, text: plain(`${s.artist} ${s.title} ${s.artist}`) }))
-      .sort((a, b) => (b.s.added || 0) - (a.s.added || 0) || order(a.s) - order(b.s) || a.s.artist.localeCompare(b.s.artist, 'cs') || a.s.title.localeCompare(b.s.title, 'cs'));
-  }, [songs]);
-
-  const favorites = useMemo(() => (songs || []).filter(s => s.list === 'favorite').length, [songs]);
+    const byName = (a: Song, b: Song) => a.artist.localeCompare(b.artist, 'cs') || a.title.localeCompare(b.title, 'cs');
+    const favourite = (s: Song) => (s.list === 'favorite' ? 0 : 1);
+    const orders: Record<Sort, (a: Song, b: Song) => number> = {
+      added: (a, b) => (b.added || 0) - (a.added || 0) || favourite(a) - favourite(b) || byName(a, b),
+      name: byName,
+      played: (a, b) => (b.played || 0) - (a.played || 0) || byName(a, b),
+      year: (a, b) => (b.year || 0) - (a.year || 0) || byName(a, b)
+    };
+    return [...(library || [])].sort(orders[sort]).map(s => ({ s, text: plain(`${s.artist} ${s.title} ${s.artist}`) }));
+  }, [library, sort]);
+  const favorites = useMemo(() => (library || []).filter(s => s.list === 'favorite').length, [library]);
   const visible = useMemo(() => {
     const words = isLink ? [] : plain(q).split(/\s+/).filter(Boolean);
     const matches = (text: string) => words.every(w => text.includes(w));
@@ -263,168 +409,240 @@ function Library({ onSignedOut }: { onSignedOut: () => void }) {
     return indexed.filter(x => (filter === 'all' || x.s.list === filter) && matches(x.text)).map(x => x.s);
   }, [indexed, removed, filter, q, isLink]);
 
+  // ── What can be done ──
   const act = async (key: string, work: () => Promise<void>) => {
     if (busy.has(key)) return;
     setBusy(b => new Set(b).add(key));
     try { await work(); } catch (err) { failed(err); }
     setBusy(b => { const n = new Set(b); n.delete(key); return n; });
   };
+  const queueAct = async (path: string, body: object, undo?: string) => {
+    try {
+      showAir((await api<{ air: Air }>(path, body)).air);
+      if (undo) say({ text: undo, undo: () => void queueAct('queue/back', {}) });
+    } catch (e) { failed(e); void reloadAir(); }
+  };
+  const enqueue = (s: Tune, first: boolean, from?: Element) => act(`q${s.key}`, async () => {
+    const r = await api<{ uid: number; warning?: string; air: Air }>('queue/add', s.list ? { key: s.key, first } : { ...s, key: undefined, first });
+    if (from) fly(from);
+    showAir(r.air);
+    say({ text: `${s.title} ${first ? 'hraje jako další' : 'je ve frontě'}.${r.warning ? ` ${r.warning}` : ''}`, kind: r.warning ? 'warn' : undefined, undo: () => void queueAct('queue/remove', { uid: r.uid }) });
+  });
+  const run = (path: string, text = '') => act(path, async () => { await api(path, {}); await reloadAir(); if (text) say({ text }); });
+
   const put = (song: Song) => {
-    setSongs(list => [...(list || []).filter(s => s.key !== song.key), song]);
+    setLibrary(list => [...(list || []).filter(s => s.key !== song.key), song]);
     setRemoved(list => list.filter(s => s.key !== song.key));
   };
-  const mark = (key: string, list?: List) => setFound(f => f && f.map(s => (s.key === key ? { ...s, list } : s)));
+  const mark = (key: string, list?: List, id?: string) => setFound(f => f && f.map(s => (s.key === key || (id && s.id === id) ? { ...s, key, list } : s)));
+  const where = (list: List) => (list === 'favorite' ? 'oblíbených' : 'normálních');
 
-  const move = (key: string, list: List) => act(key, async () => {
-    const { song } = await api<{ song: Song }>('move', { key, list });
+  const save = (s: Tune, list: List) => act(s.key, async () => {
+    const { song } = s.list ? await api<{ song: Song }>('move', { key: s.key, list }) : await api<{ song: Song }>('add', { ...s, list });
     put(song);
-    mark(key, list);
-    setNotice({ text: `${song.title} je teď v ${list === 'favorite' ? 'oblíbených' : 'normálních'}.` });
-  });
-  const remove = (s: Song) => act(s.key, async () => {
-    await api('remove', { key: s.key });
-    setSongs(list => (list || []).filter(x => x.key !== s.key));
-    setRemoved(list => [s, ...list]);
-    mark(s.key);
-    setNotice({ text: `${s.title} už rádio hrát nebude.`, undo: s });
+    mark(song.key, list, s.id);
+    void reloadAir();
+    say({ text: s.list ? `${song.title} je teď v ${where(list)}.` : `${song.title} je uložená v ${where(list)}.` });
   });
   const restore = (s: Song) => act(s.key, async () => {
     const { song } = await api<{ song: Song }>('restore', { key: s.key });
     put(song);
     mark(s.key, song.list);
-    setNotice({ text: `${song.title} je zpátky.` });
+    say({ text: `${song.title} je zpátky.` });
   });
-  const add = (r: Found, list: List) => act(r.id, async () => {
-    const { song } = await api<{ song: Song }>('add', { ...r, list });
-    put(song);
-    setFound(f => f && f.map(x => (x.id === r.id || x.key === song.key ? { ...x, key: song.key, list: song.list } : x)));
-    setNotice({ text: `${song.title} je přidaná do ${list === 'favorite' ? 'oblíbených' : 'normálních'}.` });
+  const remove = (s: Song) => act(s.key, async () => {
+    await api('remove', { key: s.key });
+    setLibrary(list => (list || []).filter(x => x.key !== s.key));
+    setRemoved(list => [s, ...list]);
+    mark(s.key);
+    void reloadAir();
+    say({ text: `${s.title} už rádio samo hrát nebude.`, undo: () => void restore(s) });
   });
 
-  const playNext = async (s: { key: string; title: string }) => {
-    setChoosing(s.key);
-    try {
-      await api('next', { key: s.key });
-      await reloadAir();
-      setNotice({ text: `${s.title} bude hrát jako další.` });
-    } catch (e) { failed(e); }
-    setChoosing(k => (k === s.key ? '' : k));
-  };
-  const nextButton = (s: { key: string; title: string }) => (
-    <button type="button" className="ad-icon" disabled={choosing === s.key} data-busy={choosing === s.key} onClick={() => playNext(s)} aria-label={`Pustit ${s.title} jako další`} title={choosing === s.key ? 'Připravuji…' : 'Pustit jako další'}><ListStart size={20} /></button>
+  // ── Pieces used in several places ──
+  const star = (s: Tune) => (
+    <button type="button" className="ad-star" aria-pressed={s.list === 'favorite'} disabled={busy.has(s.key)} onClick={() => save(s, s.list === 'favorite' ? 'normal' : 'favorite')} title={s.list === 'favorite' ? 'Dát do normálních' : 'Dát do oblíbených'} aria-label={`Oblíbená: ${s.title}`}>
+      <Star size={18} aria-hidden /><span>Oblíbená</span>
+    </button>
   );
-
-  const choice = (s: { key: string; title: string; list?: List }) => (
-    <span className="ad-choice" role="group" aria-label={`Kategorie: ${s.title}`}>
-      <button type="button" aria-pressed={s.list === 'favorite'} disabled={busy.has(s.key)} onClick={() => s.list !== 'favorite' && move(s.key, 'favorite')}><Star size={15} aria-hidden /> Oblíbená</button>
-      <button type="button" aria-pressed={s.list === 'normal'} disabled={busy.has(s.key)} onClick={() => s.list !== 'normal' && move(s.key, 'normal')}>Normální</button>
-    </span>
+  const again = (s: Tune, label = 'Do fronty') => (
+    <button type="button" className="ad-icon" disabled={busy.has(`q${s.key}`)} onClick={e => enqueue(s, false, e.currentTarget)} aria-label={`${label}: ${s.title}`} title={label}><ListPlus size={19} /></button>
   );
-
-  const results = (title: string, hint: string, list: Found[]) => list.length > 0 && (
-    <section className="ad-section">
-      <h2>{title}</h2>
-      <p>{hint}</p>
-      <ul>
-        {list.map(r => (
-          <li key={r.id} className="ad-row" data-in={Boolean(r.list)}>
-            <Cover url={r.coverUrl} />
-            <span className="ad-name">
-              <b>{r.title}</b>
-              <span>{r.artist}, {minutes(r.duration)}{r.album && r.album !== r.title ? `, ${r.album}` : ''}</span>
-              {r.list ? <em>Už tam je, v {r.list === 'favorite' ? 'oblíbených' : 'normálních'}</em>
-                : r.otherVersion && <em>V rádiu je jiná verze: {r.otherVersion}</em>}
+  const row = (s: Song | Found, about: ReactNode, saved: boolean) => {
+    const at = playedAt.get(s.key) || s.played;
+    const id = saved ? s.key : s.id!;
+    const wait = busy.has(s.key);
+    return (
+      <li key={id} className="ad-row" data-open={open === id}>
+        <Cover url={s.coverUrl} />
+        <Name song={s}>
+          {about}
+          {current?.key === s.key ? <em>právě hraje</em> : inQueue.has(s.key) ? <em>ve frontě</em> : at ? <i>hrála {ago(at)}</i> : null}
+        </Name>
+        <button type="button" className="ad-add" disabled={busy.has(`q${s.key}`)} onClick={e => enqueue(s, false, e.currentTarget)} aria-label={`Přidat ${s.title} do fronty`}><ListPlus size={19} aria-hidden /><span>Do fronty</span></button>
+        <button type="button" className="ad-icon ad-dots" aria-expanded={open === id} onClick={() => setOpen(o => (o === id ? '' : id))} aria-label={`Další možnosti: ${s.title}`}><MoreHorizontal size={20} /></button>
+        <span className="ad-more">
+          <button type="button" className="ad-first" disabled={busy.has(`q${s.key}`)} onClick={e => enqueue(s, true, e.currentTarget)} title="Na začátek fronty" aria-label={`Pustit ${s.title} jako další`}><ListStart size={19} aria-hidden /><span>Jako další</span></button>
+          {s.list ? star(s) : (
+            <span className="ad-save" role="group" aria-label={`Uložit ${s.title}`}>
+              {wait ? <span>Ukládám…</span> : <>
+                <span>Uložit do</span>
+                <button type="button" onClick={() => save(s, 'favorite')}>oblíbených</button>
+                <button type="button" onClick={() => save(s, 'normal')}>normálních</button>
+              </>}
             </span>
-            {r.list ? <>{nextButton(r)}{choice(r)}</> : busy.has(r.id) ? <span className="ad-wait">Přidávám…</span> : (
-              <span className="ad-add">
-                <button type="button" onClick={() => add(r, 'favorite')} aria-label={`Přidat ${r.title} do oblíbených`}><Star size={15} aria-hidden /> Do oblíbených</button>
-                <button type="button" onClick={() => add(r, 'normal')} aria-label={`Přidat ${r.title} do normálních`}>Do normálních</button>
-              </span>
-            )}
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
+          )}
+          {saved && <button type="button" className="ad-bin" disabled={wait} onClick={() => remove(s as Song)} title="Odebrat z rádia" aria-label={`Odebrat ${s.title} z rádia`}><Trash2 size={18} aria-hidden /><span>Odebrat</span></button>}
+        </span>
+      </li>
+    );
+  };
 
-  const total = songs?.length || 0;
+  const total = library?.length || 0;
   const filters: [Filter, string, number][] = [
     ['all', 'Všechny', total],
     ['favorite', 'Oblíbené', favorites],
     ['normal', 'Normální', total - favorites],
     ['removed', 'Odebrané', removed.length]
   ];
+  const limit = q && shown === PAGE ? 6 : shown;
+  const queue = air?.queue || [];
+  const queueLasts = Math.round(queue.reduce((t, s) => t + s.duration, 0) / 60);
 
   return (
-    <div className="ad-page">
-      <header className="ad-head">
-        <h1>Správa písniček</h1>
-        <a href="#">Zpátky do rádia</a>
-        <button type="button" onClick={() => { api('logout', {}).catch(() => {}).finally(onSignedOut); }}>Odhlásit</button>
-      </header>
+    <div className="ad-studio" data-tab={tab} style={{ '--hue': tint.hue, '--strength': tint.strength } as CSSProperties}>
+      <aside className="ad-air" aria-label="Vysílání">
+        <div className="ad-cover" aria-hidden>{covers.current.map(c => <img key={c.key + c.url} src={c.url} alt="" referrerPolicy="no-referrer" />)}</div>
+        {air && current ? (
+          <>
+            <div className="ad-now">
+              <div>
+                <Swap as="h2" text={current.title} />
+                <Swap as="p" text={current.artist} />
+              </div>
+              {current.list ? star(current) : <button type="button" className="ad-star" disabled={busy.has(current.key)} onClick={() => save(current, 'favorite')} title="Uložit do oblíbených" aria-label={`Uložit ${current.title} do oblíbených`}><Star size={18} aria-hidden /></button>}
+            </div>
+            <Progress air={air} offset={offset} />
+            <div className="ad-controls">
+              <button type="button" className="ad-skip" disabled={busy.has('skip')} onClick={() => run('skip')}><SkipForward size={18} aria-hidden /> Přeskočit všem</button>
+              <button type="button" className="ad-speak" disabled={busy.has('speak')} onClick={() => run('speak', 'Hláška hraje všem posluchačům.')}><Mic2 size={18} aria-hidden /> Hláška</button>
+            </div>
+            {air.changingTo && <p className="ad-changing" role="status">Právě se přechází na {air.changingTo}</p>}
 
-      <OnAir state={air} reload={reloadAir} failed={failed} done={text => setNotice({ text })} />
+            <section>
+              <header>
+                <h3 data-landing>Fronta</h3>
+                {queue.length > 0 && <><span>{songs(queue.length)}, {queueLasts} min</span>
+                  <button type="button" onClick={() => queueAct('queue/clear', {}, 'Fronta je prázdná.')}>Vyprázdnit</button></>}
+              </header>
+              {queue.length > 0 ? <QueueList items={queue} starts={starts} act={queueAct} />
+                : <p>Nic tu nečeká, další písničku vybere hlasování. Najdi si nějakou a dej ji sem.</p>}
+            </section>
 
-      <div className="ad-search">
-        <Search size={20} aria-hidden />
-        <input ref={searchBox} type="text" value={query} onChange={e => setQuery(e.target.value)} placeholder="Název, interpret nebo odkaz" aria-label="Hledat písničku" autoFocus />
-        {query && <button type="button" onClick={() => { setQuery(''); searchBox.current?.focus(); }} aria-label="Smazat hledání"><X size={20} /></button>}
-      </div>
+            {air.vote.length > 0 && (
+              <section>
+                <header><h3>Hlasování</h3><span>{queue.length > 0 ? 'až po frontě' : 'rozhodne o další'}</span></header>
+                <ul className="ad-list">
+                  {air.vote.map(s => (
+                    <li key={s.id} data-leads={s.leads}>
+                      <Cover url={s.coverUrl} />
+                      <Name song={s}>{s.artist}{s.leads ? <em>zatím vede</em> : null}</Name>
+                      <b className="ad-votes" key={s.votes} aria-label={`Hlasů: ${s.votes}`}>{s.votes}</b>
+                      {again(s)}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
 
-      <div className="ad-source">
-        <span id="ad-source">Nové písničky hledat na</span>
-        <span className="ad-choice" role="group" aria-labelledby="ad-source">
-          {SOURCES.map(([id, name]) => <button key={id} type="button" aria-pressed={source === id} onClick={() => chooseSource(id)}>{name}</button>)}
-        </span>
-      </div>
+            {air.recent.length > 0 && (
+              <details>
+                <summary><h3>Hrálo naposledy</h3><ChevronDown size={18} aria-hidden /></summary>
+                <ul className="ad-list">
+                  {air.recent.map(s => (
+                    <li key={s.at}>
+                      <Cover url={s.coverUrl} />
+                      <Name song={s}>{s.artist}, {clock(s.at)}</Name>
+                      {again(s, 'Znovu do fronty')}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </>
+        ) : <p className="ad-changing">{air ? 'Rádio se právě rozjíždí.' : 'Spojuji se s rádiem…'}</p>}
+      </aside>
 
-      <section className="ad-section">
-        <h2>V rádiu</h2>
-        <p>Oblíbené hrají častěji, klidně dvakrát za den. Normální se vracejí až po několika dnech, největší hity druhý den.</p>
-        <div className="ad-filters" role="group" aria-label="Co ukázat">
-          {filters.map(([id, name, n]) => (
-            <button key={id} type="button" aria-pressed={filter === id} onClick={() => { setFilter(id); setShown(PAGE); }}>{name} <span>{count(n)}</span></button>
-          ))}
+      <div className="ad-songs">
+        <header className="ad-head">
+          <h1>Správa rádia</h1>
+          {air && <p>{people(air.listeners)}, {air.mood.toLowerCase()}</p>}
+          <a href="#" title="Zpátky do rádia"><Radio size={18} aria-hidden /><span>Zpátky do rádia</span></a>
+          <button type="button" onClick={() => { api('logout', {}).catch(() => {}).finally(onSignedOut); }} title="Odhlásit"><LogOut size={18} aria-hidden /><span>Odhlásit</span></button>
+        </header>
+
+        <div className="ad-search">
+          <Search size={21} aria-hidden />
+          <input ref={searchBox} type="text" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') setQuery(''); }} placeholder="Najdi písničku, nebo vlož odkaz" aria-label="Hledat písničku" enterKeyHint="search" autoComplete="off" spellCheck={false} autoFocus={matchMedia('(min-width: 900px)').matches} />
+          {query && <button type="button" onClick={() => { setQuery(''); searchBox.current?.focus(); }} aria-label="Smazat hledání"><X size={20} /></button>}
+          <span className="ad-switch" role="group" aria-label="Kde hledat nové písničky" data-at={source}>
+            {SOURCES.map(([id, name]) => <button key={id} type="button" aria-pressed={source === id} onClick={() => chooseSource(id)}>{name}</button>)}
+          </span>
         </div>
-        {!songs ? <p>{notice?.bad ? '' : 'Načítám písničky…'}</p> : visible.length === 0 && !isLink ? (
-          <p>{q ? 'Tady taková písnička není.' : filter === 'removed' ? 'Nic odebraného tu není.' : 'Zatím tu nic není.'}</p>
-        ) : !isLink && (
-          <ul>
-            {visible.slice(0, q ? Math.min(shown, shown === PAGE ? 8 : shown) : shown).map(s => (
-              <li key={s.key} className="ad-row">
-                <Cover url={s.coverUrl} />
-                <span className="ad-name">
-                  <b>{s.title}</b>
-                  <span>{s.artist}{s.year ? `, ${s.year}` : ''}{s.trending ? ', teď v žebříčcích' : ''}</span>
-                </span>
-                {filter === 'removed' ? (
-                  <button type="button" className="ad-back" disabled={busy.has(s.key)} onClick={() => restore(s)}><Undo2 size={16} aria-hidden /> Vrátit</button>
-                ) : (
-                  <>
-                    {nextButton(s)}
-                    {choice(s)}
-                    <button type="button" className="ad-remove" disabled={busy.has(s.key)} onClick={() => remove(s)} aria-label={`Odebrat ${s.title}`} title="Odebrat z rádia"><Trash2 size={18} /></button>
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        {!isLink && visible.length > (q && shown === PAGE ? 8 : shown) && (
-          <button type="button" className="ad-more" onClick={() => setShown(n => n + PAGE)}>Ukázat další (celkem {count(visible.length)})</button>
-        )}
-      </section>
 
-      {searching && <p className="ad-searching" role="status">Hledám na {source === 'music' && !isLink ? 'YT Music' : 'YouTube'}…</p>}
-      {found && (isLink ? results('Přidat podle odkazu', 'Přidá se přesně tahle nahrávka.', found)
-        : source === 'music' ? results('Přidat z YT Music', 'Nahrávky z alb, bez scének a mluvení. Přidá se přesně ta, kterou vybereš.', found)
-          : results('Přidat z YouTube', 'Pro remixy, slowed a věci, které na YT Music nejsou. Přidá se přesně tohle video.', found))}
-      {found?.length === 0 && <p className="ad-searching">{source === 'music' ? 'Na YT Music jsem nic nenašel. Zkus YouTube.' : 'Na YouTube jsem nic nenašel. Zkus YT Music.'}</p>}
+        {q.length >= 2 && (
+          <section className="ad-section" aria-busy={searching}>
+            <h2>{isLink ? 'Z odkazu' : `Na ${source === 'music' ? 'YT Music' : 'YouTube'}`}</h2>
+            {searching ? <ul aria-label="Hledám">{[0, 1, 2, 3].map(i => <li key={i} className="ad-row ad-blank"><span /><span /></li>)}</ul>
+              : found && found.length > 0 ? <ul>{found.map(r => row(r, <>{r.artist}, {minutes(r.duration)}{r.list ? <em>{r.list === 'favorite' ? 'v oblíbených' : 'v normálních'}</em> : r.otherVersion ? <i>v rádiu je {r.otherVersion}</i> : null}</>, false))}</ul>
+                : found && <p>{source === 'music' ? 'Tady nic není. Zkus přepnout na YouTube.' : 'Tady nic není. Zkus přepnout na YT Music.'}</p>}
+          </section>
+        )}
+
+        {!isLink && (
+          <section className="ad-section">
+            <h2>{q ? 'Uložené v rádiu' : 'Písničky v rádiu'}</h2>
+            <div className="ad-bar">
+              <div className="ad-filters" role="group" aria-label="Co ukázat">
+                {filters.map(([id, name, n]) => (
+                  <button key={id} type="button" aria-pressed={filter === id} onClick={() => { setFilter(id); setShown(PAGE); }}>{name} <span>{count(n)}</span></button>
+                ))}
+              </div>
+              {filter !== 'removed' && (
+                <label className="ad-sort"><span>Řadit</span>
+                  <select value={sort} onChange={e => { setSort(e.target.value as Sort); setShown(PAGE); }}>{SORTS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
+                  <ChevronDown size={16} aria-hidden />
+                </label>
+              )}
+            </div>
+            {!library ? <p>{notice?.kind === 'bad' ? '' : 'Načítám písničky…'}</p> : visible.length === 0 ? (
+              <p>{q ? 'Uložená tu taková není.' : filter === 'removed' ? 'Nic odebraného tu není.' : 'Zatím tu nic není.'}</p>
+            ) : (
+              <ul key={`${filter}${sort}`}>
+                {visible.slice(0, limit).map(s => filter === 'removed' ? (
+                  <li key={s.key} className="ad-row">
+                    <Cover url={s.coverUrl} />
+                    <Name song={s} />
+                    <button type="button" className="ad-add ad-back" disabled={busy.has(s.key)} onClick={() => restore(s)} aria-label={`Vrátit ${s.title} do rádia`}><Undo2 size={18} aria-hidden /><span>Vrátit</span></button>
+                  </li>
+                ) : row(s, <>{s.artist}{s.year ? `, ${s.year}` : ''}{s.trending ? <em>v žebříčcích</em> : null}</>, true))}
+              </ul>
+            )}
+            {visible.length > limit && <button type="button" className="ad-rest" onClick={() => setShown(n => n + PAGE)}>Ukázat další, celkem {count(visible.length)}</button>}
+          </section>
+        )}
+      </div>
+
+      <nav className="ad-tabs" aria-label="Části správy">
+        <button type="button" aria-pressed={tab === 'songs'} onClick={() => { setTab('songs'); scrollTo(0, 0); }}><Search size={20} aria-hidden /> Písničky</button>
+        <button type="button" data-landing aria-pressed={tab === 'air'} onClick={() => { setTab('air'); scrollTo(0, 0); }}><Radio size={20} aria-hidden /> Vysílání{queue.length > 0 && <b key={queue.length}>{queue.length}</b>}</button>
+      </nav>
 
       {notice && (
-        <div className="ad-notice" data-bad={notice.bad} role={notice.bad ? 'alert' : 'status'}>
+        <div className="ad-notice" key={notice.n} data-kind={notice.kind} role={notice.kind === 'bad' ? 'alert' : 'status'}>
+          {notice.kind && <TriangleAlert size={19} aria-hidden />}
           <span>{notice.text}</span>
-          {notice.undo && <button type="button" onClick={() => restore(notice.undo!)}>Vrátit</button>}
+          {notice.undo && <button type="button" onClick={() => { const undo = notice.undo!; setNotice(null); undo(); }}>Vrátit</button>}
           <button type="button" onClick={() => setNotice(null)} aria-label="Zavřít zprávu"><X size={18} /></button>
         </div>
       )}
@@ -435,6 +653,6 @@ function Library({ onSignedOut }: { onSignedOut: () => void }) {
 export default function Admin() {
   const [inside, setInside] = useState(() => Boolean(readToken()));
   const signedOut = useCallback(() => { localStorage.removeItem(TOKEN); setInside(false); }, []);
-  useEffect(() => { document.title = 'Správa písniček, Magixly FM'; }, []);
-  return <main className="ad">{inside ? <Library onSignedOut={signedOut} /> : <Login onDone={() => setInside(true)} />}</main>;
+  useEffect(() => { document.title = 'Správa rádia, Magixly FM'; }, []);
+  return <main className="ad">{inside ? <Studio onSignedOut={signedOut} /> : <Login onDone={() => setInside(true)} />}</main>;
 }
