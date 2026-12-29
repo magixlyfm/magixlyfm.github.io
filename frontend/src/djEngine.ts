@@ -1069,8 +1069,11 @@ export class MagixlyDjEngine {
   private fitting(pool: SweeperPool) { return linesOf(pool).filter(l => !l.when || this.fits(l.when)); }
   public setFits(fits: (when: When) => boolean) { this.fits = fits; }
 
+  /** Who has just tuned in hears music first. */
+  private get settled() { return performance.now() - this.tunedAt > 45000; }
+
   public speak(pool: SweeperPool, pick: number) {
-    if (!this.voice) return;
+    if (!this.voice || !this.settled) return;
     const list = this.fitting(pool);
     if (!list.length) return;
     this.queueSweeper(pool, pickFrom(list, pick));
@@ -1120,10 +1123,10 @@ export class MagixlyDjEngine {
 
   /** A soft effect that lands on the change; every other one speaks, unless the listener does not want it. */
   private playMixSweeper(plan: MixPlan, landAt: number) {
-    const change = this.voice ? poolOf(plan) : plan.change && 'fx';
+    const change = this.voice && this.settled ? poolOf(plan) : plan.change && 'fx';
     if (change) { void this.playSweeper(change, landAt, 2.5); return; }
     this.transitionCount++;
-    const speaks = this.voice > 0 && this.transitionCount % 2 === 0;
+    const speaks = this.voice > 0 && this.settled && this.transitionCount % 2 === 0;
     const pool: SweeperPool = !speaks ? 'fx' : (['transition', 'whisper', 'transition', 'station'] as const)[this.transitionCount / 2 % 4];
     // Two songs flowing together need no effect, and a late one would only get in the way
     if (!speaks && plan.kind === 'blend') return;
