@@ -44,11 +44,9 @@ interface RunningMix {
 }
 
 // Spoken lines stand clearly above the music
-const VOICE_GAIN = 1.7;
+const VOICE_GAIN = 1; // the lines are made just as loud as the songs. Any more and they would hit the limiter and crackle
 const VOICE_DUCK = 0.13;
-const CUE_GAIN = 2;
-/** Only rounds off the loudest peaks. Pushed any harder, a deep voice turns rough. Takes in up to 4. */
-const ROUND = Float32Array.from({ length: 4097 }, (_, i) => { const x = (i / 2048 - 1) * 4, a = Math.abs(x); return a < 0.6 ? x : Math.sign(x) * (0.6 + 0.32 * Math.tanh((a - 0.6) / 0.32)); });
+const CUE_GAIN = 1;
 const USUAL = 0.75; // where the listener's own volume of the spoken lines stands at first
 const FX_GAIN = 0.5;
 
@@ -125,7 +123,6 @@ export class MagixlyDjEngine {
   private echoDelay: DelayNode | null = null;
   private duckGain: GainNode | null = null;
   private limiter: DynamicsCompressorNode | null = null;
-  private voiceBus: GainNode | null = null; // spoken lines, before the limiter
   private masterGain: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
   private pcmBuf: Float32Array<ArrayBuffer> | null = null;
@@ -163,12 +160,6 @@ export class MagixlyDjEngine {
     const ceiling = ctx.createGain();
     ceiling.gain.value = 0.89;
     this.limiter.connect(ceiling).connect(this.masterGain);
-    this.voiceBus = ctx.createGain();
-    this.voiceBus.gain.value = 0.25;
-    const round = ctx.createWaveShaper();
-    round.curve = ROUND;
-    round.oversample = '2x';
-    this.voiceBus.connect(round).connect(this.limiter);
 
     this.duckGain = ctx.createGain();
     this.duckGain.connect(this.limiter);
@@ -1027,7 +1018,7 @@ export class MagixlyDjEngine {
     const gain = ctx.createGain();
     if (spoken) gain.gain.value = CUE_GAIN * this.voice / USUAL;
     source.connect(gain);
-    gain.connect(spoken && this.voiceBus ? this.voiceBus : this.limiter);
+    gain.connect(this.limiter);
     source.start();
     // Two people never speak over each other
     if (spoken) { this.hush(); this.saying = { source, gain }; }
@@ -1088,7 +1079,7 @@ export class MagixlyDjEngine {
     const gain = ctx.createGain();
     gain.gain.value = pool === 'fx' ? FX_GAIN : VOICE_GAIN * this.voice / USUAL;
     source.connect(gain);
-    gain.connect(pool !== 'fx' && this.voiceBus ? this.voiceBus : this.limiter);
+    gain.connect(this.limiter);
     source.start(start);
 
     const active = { source, gain };

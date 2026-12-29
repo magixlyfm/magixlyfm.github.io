@@ -9,6 +9,7 @@ import {
 } from './spicySpringEngine';
 import type { ElementSprings } from './spicySpringEngine';
 import type { LyricLine, LyricWord } from './types';
+import { t } from './i18n';
 
 export interface SongClock {
   /** Position in the song that can be heard right now, in seconds */
@@ -579,7 +580,7 @@ export const Lyrics = memo(function Lyrics({ songId, lines: given, synced, loadi
   if (loading || lines.length === 0) {
     return (
       <div className="lyric-stage lyric-empty">
-        {!loading && <p>K téhle písničce text nemáme. Užij si hudbu.</p>}
+        {!loading && <p>{t('K téhle písničce text nemáme. Užij si hudbu.')}</p>}
       </div>
     );
   }
@@ -587,7 +588,7 @@ export const Lyrics = memo(function Lyrics({ songId, lines: given, synced, loadi
     return (
       <div className="lyric-stage lyric-plain" key={songId}>
         {lines.map((l, i) => <p key={i}>{l.text}</p>)}
-        <small>Text: {source}</small>
+        <small>{t('Text: {x}', { x: source })}</small>
       </div>
     );
   }

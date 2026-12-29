@@ -15,6 +15,7 @@ import { ChangePoll, Floats, Glide, Mark, pulse, Reactions, Roll, type Float, ty
 import { every } from './ticker';
 import { getInitialBackendUrl } from './serverUrl';
 import type { LyricLine, MixPlan, RadioState, RadioTrack } from './types';
+import { LANGS, setLang, t, tn, useLang } from './i18n';
 
 /** One playing of a song: the same one can be on twice in a row. */
 const playOf = (t: RadioTrack) => (t.play ? `${t.id}~${t.play}` : t.id);
@@ -309,7 +310,7 @@ export default function App() {
       pulse(kind);
       if (isTunedInRef.current) djEngine.cue('near');
     });
-    socket.on('radio:moment', ({ event, pick }: { event: 'poll' | 'era' | 'style' | 'stay' | 'love' | 'oops' | 'invite'; pick: number }) => {
+    socket.on('radio:moment', ({ event, pick }: { event: 'poll' | 'era' | 'style' | 'stay' | 'love' | 'oops' | 'invite' | 'tie'; pick: number }) => {
       if (event === 'stay' || event === 'love') rise('love', event === 'love' ? 14 : 6);
       if (isTunedInRef.current) djEngine.speak(event, pick);
     });
@@ -516,8 +517,9 @@ export default function App() {
 
   const tried = trial && current && trial.play === playOf(current) ? trial.lines : null;
 
+  const lang = useLang();
   const listeners = radioState?.listeners ?? 0;
-  const listenersText = listeners === 1 ? '1 posluchač' : listeners >= 2 && listeners <= 4 ? `${listeners} posluchači` : `${listeners} posluchačů`;
+  const listenersText = tn('{n} posluchač|{n} posluchači|{n} posluchačů', listeners);
   // The old cover stays underneath while the new one fades in
   const [covers, setCovers] = useState<{ id: string; url: string }[]>([]);
   const coverId = current?.id;
@@ -543,7 +545,7 @@ export default function App() {
       <header className="fm-head">
         <div className="fm-logo">Magixly FM</div>
         <div className="fm-status" role="status" data-live={connected}>
-          {connected ? `Živě, ${listenersText}` : 'Server neodpovídá, zkontroluj adresu v nastavení'}
+          {connected ? t('Živě, {x}', { x: listenersText }) : t('Server neodpovídá, zkontroluj adresu v nastavení')}
         </div>
         <div className="fm-tools">
           <LyricsHelp
@@ -561,17 +563,17 @@ export default function App() {
             className="fm-headbtn"
             onClick={() => { setServerInput(serverUrl); setShowSettings(true); }}
           >
-            <Settings2 size={18} aria-hidden />Nastavení
+            <Settings2 size={18} aria-hidden />{t('Nastavení')}
           </button>
         </div>
       </header>
 
-      <section className="fm-lyrics" aria-label="Text písničky">
+      <section className="fm-lyrics" aria-label={t('Text písničky')}>
         <Lyrics songId={current ? `${playOf(current)}-${lyricsTurn}${tried ? `-${tried.length}-${tried[0]?.start}` : ''}` : ''} lines={tried || lyrics} synced={Boolean(tried) || lyricsSynced} loading={lyricsLoading} source={lyricsSource} readClock={readLyricClock} />
       </section>
 
       <section className="fm-vote">
-        <Swap as="h2" text={radioState?.chosenNext ? 'Jako další hraje' : 'Co má hrát dál?'} />
+        <Swap as="h2" text={radioState?.chosenNext ? t('Jako další hraje') : t('Co má hrát dál?')} />
         {radioState?.chosenNext ? (
           <div className="fm-song fm-chosen" key={playOf(radioState.chosenNext)}>
             <Cover url={radioState.chosenNext.coverUrl} serverUrl={serverUrl} />
@@ -614,7 +616,7 @@ export default function App() {
       <ChangePoll poll={poll} voted={radioState?.mySongVote} song={current ? `${current.artist}, ${current.title}` : ''} now={serverNow} onChoose={id => { djEngine.cue('pick'); socketRef.current?.emit('poll:choose', id); }} />
       <Floats items={floats} />
 
-      <section className="fm-player" aria-label="Přehrávač">
+      <section className="fm-player" aria-label={t('Přehrávač')}>
         <Wave songId={current?.id || ''} serverUrl={serverUrl} duration={radioState?.duration || 0} readClock={readPosition} power={power} />
         <div className="fm-controls">
           <button type="button" className="fm-play" onClick={handleTuneInToggle} disabled={!current}>
@@ -622,16 +624,16 @@ export default function App() {
               <Play size={20} fill="currentColor" strokeWidth={0} />
               <Pause size={20} fill="currentColor" strokeWidth={0} />
             </i>
-            <Swap text={power === 'off' ? 'Naladit rádio' : power === 'tuning' ? 'Ladím' : 'Vypnout'} />
+            <Swap text={t(power === 'off' ? 'Naladit rádio' : power === 'tuning' ? 'Ladím' : 'Vypnout')} />
           </button>
           <Reactions counts={radioState?.reactions} shown={isTunedIn && Boolean(radioState?.reactions)} onReact={react} />
         </div>
         <div className="fm-meta">
-          <Swap as="h1" className="fm-title" text={current?.title || (connected ? 'Chystá se první písnička' : 'Rádio je offline')} />
+          <Swap as="h1" className="fm-title" text={current?.title || t(connected ? 'Chystá se první písnička' : 'Rádio je offline')} />
           <Swap as="p" className="fm-artist" text={current?.artist || '\u00a0'} />
         </div>
         <div className="fm-volume">
-          <button type="button" onClick={() => setMuted(m => !m)} aria-pressed={muted} aria-label="Ztlumit">
+          <button type="button" onClick={() => setMuted(m => !m)} aria-pressed={muted} aria-label={t('Ztlumit')}>
             {shownVolume === 0 ? <VolumeX size={20} /> : <Volume2 size={20} />}
           </button>
           <input
@@ -643,7 +645,7 @@ export default function App() {
             onChange={(e) => { setMuted(false); setVolume(parseFloat(e.target.value)); }}
             className="fm-slider"
             style={{ '--fill': `${shownVolume * 100}%` } as React.CSSProperties}
-            aria-label="Hlasitost"
+            aria-label={t('Hlasitost')}
           />
         </div>
       </section>
@@ -655,11 +657,16 @@ export default function App() {
           onKeyDown={(e) => { if (e.key === 'Escape') closeSettings(); }}
         >
           <div className="fm-dialog" role="dialog" aria-modal="true" aria-labelledby="fm-settings-title">
-            <h2 id="fm-settings-title">Nastavení</h2>
+            <h2 id="fm-settings-title">{t('Nastavení')}</h2>
+
+            <h3 id="fm-lang">{t('Jazyk')}</h3>
+            <div className="fm-langs" role="group" aria-labelledby="fm-lang" style={{ '--col': LANGS.findIndex(l => l[0] === lang) % 3, '--row': Math.floor(LANGS.findIndex(l => l[0] === lang) / 3) } as React.CSSProperties}>
+              {LANGS.map(([id, name]) => <button key={id} type="button" lang={id} aria-pressed={lang === id} onClick={() => { djEngine.cue('pick'); setLang(id); }}>{name}</button>)}
+            </div>
 
             <div className="fm-voice" data-on={voice.on || undefined}>
-              <label htmlFor="fm-voice">Hlášky rádia <span key={String(voice.on)}>{voice.on ? `${Math.round(voice.level * 100)} %` : 'vypnuté'}</span></label>
-              <button type="button" className="fm-switch" role="switch" aria-checked={voice.on} aria-label="Hlášky rádia" onClick={() => setVoice(v => ({ ...v, on: !v.on }))}><i /></button>
+              <label htmlFor="fm-voice">{t('Hlášky rádia')} <span key={String(voice.on)}>{voice.on ? `${Math.round(voice.level * 100)} %` : t('vypnuté')}</span></label>
+              <button type="button" className="fm-switch" role="switch" aria-checked={voice.on} aria-label={t('Hlášky rádia')} onClick={() => setVoice(v => ({ ...v, on: !v.on }))}><i /></button>
               <input
                 id="fm-voice" type="range" min={0.05} max={1} step={0.05} value={voice.level} disabled={!voice.on} className="fm-slider"
                 style={{ '--fill': `${(voice.level - 0.05) / 0.95 * 100}%` } as React.CSSProperties}
@@ -667,14 +674,14 @@ export default function App() {
                 onPointerUp={tryVoice} onKeyUp={tryVoice}
               />
             </div>
-            <p>Jak nahlas rádio mluví. Vypnuté hlášky neuslyšíš, hudba a zvuky zůstanou.</p>
+            <p>{t('Jak nahlas rádio mluví. Vypnuté hlášky neuslyšíš, hudba a zvuky zůstanou.')}</p>
 
             <label htmlFor="fm-offset">
-              Posun textu
-              <span>{lyricOffset > 0 ? '+' : ''}{lyricOffset.toFixed(2).replace('.', ',')} s</span>
+              {t('Posun textu')}
+              <span>{lyricOffset > 0 ? '+' : ''}{lyricOffset.toFixed(2).replace('.', lang === 'en' ? '.' : ',')} s</span>
             </label>
             <div className="fm-nudge">
-              <button type="button" onClick={() => updateLyricOffset(lyricOffset - 0.1)} aria-label="O 0,1 s méně"><Minus size={18} /></button>
+              <button type="button" onClick={() => updateLyricOffset(lyricOffset - 0.1)} aria-label={t('O 0,1 s méně')}><Minus size={18} /></button>
               <input
                 id="fm-offset"
                 type="range"
@@ -686,11 +693,11 @@ export default function App() {
                 className="fm-slider"
                 autoFocus
               />
-              <button type="button" onClick={() => updateLyricOffset(lyricOffset + 0.1)} aria-label="O 0,1 s více"><Plus size={18} /></button>
+              <button type="button" onClick={() => updateLyricOffset(lyricOffset + 0.1)} aria-label={t('O 0,1 s více')}><Plus size={18} /></button>
             </div>
-            <p>Když text předbíhá zvuk, posuň doprava. Když se opožďuje, posuň doleva.</p>
+            <p>{t('Když text předbíhá zvuk, posuň doprava. Když se opožďuje, posuň doleva.')}</p>
 
-            <label htmlFor="fm-server">Adresa serveru</label>
+            <label htmlFor="fm-server">{t('Adresa serveru')}</label>
             <input
               id="fm-server"
               type="text"
@@ -699,12 +706,12 @@ export default function App() {
               onKeyDown={(e) => { if (e.key === 'Enter') handleSaveServer(); }}
               placeholder="https://neco.trycloudflare.com"
             />
-            <p>Na tomhle počítači http://localhost:3005, pro ostatní odkaz z tunelu.</p>
+            <p>{t('Na tomhle počítači http://localhost:3005, pro ostatní odkaz z tunelu.')}</p>
 
             <div className="fm-actions">
-              <a href="#admin" target="_blank" className="fm-textbtn fm-admin">Správa písniček</a>
-              <button type="button" className="fm-textbtn" onClick={closeSettings}>Zavřít</button>
-              <button type="button" className="fm-save" onClick={handleSaveServer}>Uložit adresu</button>
+              <a href="#admin" target="_blank" className="fm-textbtn fm-admin">{t('Správa písniček')}</a>
+              <button type="button" className="fm-textbtn" onClick={closeSettings}>{t('Zavřít')}</button>
+              <button type="button" className="fm-save" onClick={handleSaveServer}>{t('Uložit adresu')}</button>
             </div>
           </div>
         </div>

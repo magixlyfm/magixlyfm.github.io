@@ -3,6 +3,7 @@ import type { CSSProperties, MutableRefObject, ReactNode } from 'react';
 import { AudioLines, Captions, Heart, TextSearch, X } from 'lucide-react';
 import { Roll, sparks } from './Crowd';
 import type { LyricLine } from './types';
+import { t, tn, useLang } from './i18n';
 
 type Fault = 'timing' | 'wrong';
 type Asked = { key: string; source: string; heard: boolean; until: number; length: number };
@@ -13,12 +14,12 @@ export type LyricsNews =
   | { kind: 'decided'; key: string; id: string; accepted: boolean };
 
 const NAMES: Record<string, string> = { 'lrc.red': 'LRC.red', 'better-lyrics': 'BetterLyrics', netease: 'NetEase', kugou: 'KuGou', musixmatch: 'Musixmatch', lrclib: 'LRCLIB' };
-const nameOf = (a: { source?: string; heard?: boolean }) => `${NAMES[a.source || ''] || 'jiného zdroje'}${a.heard ? ', srovnaný podle zpěvu' : ''}`;
+const nameOf = (a: { source?: string; heard?: boolean }) => { const x = NAMES[a.source || ''] || t('jiného zdroje'); return a.heard ? t('{x}, srovnaný podle zpěvu', { x }) : x; };
 const FIXED = 'magixly-fm-lyrics-fixed';
 const countFixed = () => {
   let n = 1;
   try { n += Number(localStorage.getItem(FIXED)) || 0; localStorage.setItem(FIXED, String(n)); } catch { /* ignore */ }
-  return n === 1 ? 'sedí 1 text' : n < 5 ? `sedí ${n} texty` : `sedí ${n} textů`;
+  return tn('sedí {n} text|sedí {n} texty|sedí {n} textů', n);
 };
 const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -44,6 +45,7 @@ export function LyricsHelp({ songId, shown, now, news, onCall, onVote, onLook, o
   onLook: (what: LyricLine[] | string | null) => void;
   onSound: (kind: 'pick' | 'undo' | 'thanks' | 'near') => void;
 }) {
+  useLang();
   const [step, setStep] = useState<Step>({ at: 'closed' });
   const [tally, setTally] = useState<{ yes: number; no: number }>({ yes: 1, no: 0 });
   const [mine, setMine] = useState<boolean | null>(null);
@@ -78,19 +80,19 @@ export function LyricsHelp({ songId, shown, now, news, onCall, onVote, onLook, o
     if ((s.at !== 'waiting' && s.at !== 'vote') || s.asked.key !== e.key) return;
     if (e.kind === 'tally') { setTally({ yes: e.yes, no: e.no }); return; }
     if (s.at === 'waiting') {
-      if (e.accepted) thank('Text je opravený pro všechny');
-      else setStep({ at: 'note', note: 'Ostatní chtějí původní text. Nový zůstane jen tobě, než písnička skončí.' });
+      if (e.accepted) thank(t('Text je opravený pro všechny'));
+      else setStep({ at: 'note', note: t('Ostatní chtějí původní text. Nový zůstane jen tobě, než písnička skončí.') });
       return;
     }
     // The new lyrics come to everybody at once, the old ones have to be put back
     if (!e.accepted) onLook(null);
-    if (e.accepted && mine) { onSound('thanks'); setStep({ at: 'thanks', title: 'Díky, platí nový text', note: 'Rádio si ho pamatuje i pro příště.' }); }
-    else setStep({ at: 'note', note: e.accepted ? 'Teď platí nový text.' : 'Zůstává původní text.' });
+    if (e.accepted && mine) { onSound('thanks'); setStep({ at: 'thanks', title: t('Díky, platí nový text'), note: t('Rádio si ho pamatuje i pro příště.') }); }
+    else setStep({ at: 'note', note: t(e.accepted ? 'Teď platí nový text.' : 'Zůstává původní text.') });
   };
 
   const thank = (title: string) => {
     onSound('thanks');
-    setStep({ at: 'thanks', title, note: `Díky tobě už ${countFixed()}.` });
+    setStep({ at: 'thanks', title, note: t('Díky tobě už {x}.', { x: countFixed() }) });
   };
   const close = (quiet = false) => {
     if (!quiet) onSound('undo');
@@ -108,15 +110,15 @@ export function LyricsHelp({ songId, shown, now, news, onCall, onVote, onLook, o
     if (song.current !== from) return;
     if (answer.state === 'try' && answer.lines) { onLook(answer.lines); setStep({ at: 'check', name: nameOf(answer) }); return; }
     onLook(null);
-    setStep({ at: 'note', note: answer.state === 'none' ? 'Nic dalšího jsme nenašli. Zůstává původní text.' : 'Teď to nejde zkusit. Dej tomu chvilku.' });
+    setStep({ at: 'note', note: t(answer.state === 'none' ? 'Nic dalšího jsme nenašli. Zůstává původní text.' : 'Teď to nejde zkusit. Dej tomu chvilku.') });
   };
   const propose = async () => {
     const from = song.current;
     const answer = await onCall('propose');
     if (song.current !== from) return;
-    if (answer.state === 'used') thank('Díky, text je opravený');
+    if (answer.state === 'used') thank(t('Díky, text je opravený'));
     else if (answer.state === 'asking' && answer.key) { onSound('pick'); setTally({ yes: 1, no: 0 }); setStep({ at: 'waiting', asked: answer as Asked, name: nameOf(answer) }); }
-    else setStep({ at: 'note', note: answer.state === 'busy' ? 'Právě se hlasuje o jiném textu. Zkus to za chvilku.' : 'Teď to nejde uložit. Nový text zůstane jen tobě.' });
+    else setStep({ at: 'note', note: t(answer.state === 'busy' ? 'Právě se hlasuje o jiném textu. Zkus to za chvilku.' : 'Teď to nejde uložit. Nový text zůstane jen tobě.') });
   };
   const compare = (asked: Asked, to: 'old' | 'new') => { if (to === look) return; onSound('pick'); setLook(to); onLook(to === 'new' ? asked.key : null); };
   const vote = (asked: Asked, yes: boolean) => { onSound('pick'); setMine(yes); onVote(asked.key, yes); compare(asked, yes ? 'new' : 'old'); };
@@ -144,39 +146,39 @@ export function LyricsHelp({ songId, shown, now, news, onCall, onVote, onLook, o
   const time = (a: Asked) => { const left = Math.max(0, a.until - now()); return <div className="fm-poll-time"><span key={a.key} style={{ '--from': Math.min(1, left / a.length), animationDuration: `${left}ms` } as CSSProperties} /></div>; };
   const clock = useRef<{ key: string; bar: ReactNode }>({ key: '', bar: null });
   if ((step.at === 'waiting' || step.at === 'vote') && clock.current.key !== step.asked.key) clock.current = { key: step.asked.key, bar: time(step.asked) };
-  const head = (title: string) => <header><b>{title}</b><button type="button" className="fm-help-x" onClick={() => close()} aria-label="Zavřít"><X size={18} /></button></header>;
+  const head = (title: string) => <header><b>{title}</b><button type="button" className="fm-help-x" onClick={() => close()} aria-label={t('Zavřít')}><X size={18} /></button></header>;
   const body = (): ReactNode => {
     switch (step.at) {
       case 'ask': return <>
-        {head('Co je s textem?')}
-        <button type="button" className="fm-help-row" onClick={() => void attempt('timing')}><i><AudioLines size={20} aria-hidden /></i>Nesedí do hudby</button>
-        <button type="button" className="fm-help-row" onClick={() => void attempt('wrong')}><i><TextSearch size={20} aria-hidden /></i>Má špatná slova</button>
+        {head(t('Co je s textem?'))}
+        <button type="button" className="fm-help-row" onClick={() => void attempt('timing')}><i><AudioLines size={20} aria-hidden /></i>{t('Nesedí do hudby')}</button>
+        <button type="button" className="fm-help-row" onClick={() => void attempt('wrong')}><i><TextSearch size={20} aria-hidden /></i>{t('Má špatná slova')}</button>
       </>;
-      case 'working': return <p className="fm-help-work"><span aria-hidden="true"><i /><i /><i /><i /></span>Hledáme jiný text</p>;
+      case 'working': return <p className="fm-help-work"><span aria-hidden="true"><i /><i /><i /><i /></span>{t('Hledáme jiný text')}</p>;
       case 'check': return <>
-        {head('Sedí tenhle líp?')}
-        <p>Text z {step.name}. Zatím ho vidíš jen ty.</p>
+        {head(t('Sedí tenhle líp?'))}
+        <p>{t('Text z {x}. Zatím ho vidíš jen ty.', { x: step.name })}</p>
         <div className="fm-help-two">
-          <button type="button" className="yes" onClick={() => void propose()}>Ano, sedí</button>
-          <button type="button" onClick={() => void attempt(fault.current)}>Zkusit další</button>
+          <button type="button" className="yes" onClick={() => void propose()}>{t('Ano, sedí')}</button>
+          <button type="button" onClick={() => void attempt(fault.current)}>{t('Zkusit další')}</button>
         </div>
       </>;
       case 'waiting': return <>
-        <b>Ptáme se ostatních</b>
+        <b>{t('Ptáme se ostatních')}</b>
         {clock.current.bar}
-        <p className="fm-help-tally"><span><Roll n={tally.yes} /> pro nový</span><span>{tally.no ? <Roll n={tally.no} /> : 0} pro původní</span></p>
+        <p className="fm-help-tally"><span><Roll n={tally.yes} /> {t('pro nový')}</span><span>{tally.no ? <Roll n={tally.no} /> : 0} {t('pro původní')}</span></p>
       </>;
       case 'vote': return <>
-        <b>Je nový text lepší?</b>
+        <b>{t('Je nový text lepší?')}</b>
         {clock.current.bar}
-        <p>Někdo našel text z {step.name}. Přepni si je a porovnej.</p>
-        <div className="fm-help-switch" data-look={look} role="group" aria-label="Který text je vidět">
-          <button type="button" aria-pressed={look === 'old'} onClick={() => compare(step.asked, 'old')}>Původní</button>
-          <button type="button" aria-pressed={look === 'new'} onClick={() => compare(step.asked, 'new')}>Nový</button>
+        <p>{t('Někdo našel text z {x}. Přepni si je a porovnej.', { x: step.name })}</p>
+        <div className="fm-help-switch" data-look={look} role="group" aria-label={t('Který text je vidět')}>
+          <button type="button" aria-pressed={look === 'old'} onClick={() => compare(step.asked, 'old')}>{t('Původní')}</button>
+          <button type="button" aria-pressed={look === 'new'} onClick={() => compare(step.asked, 'new')}>{t('Nový')}</button>
         </div>
         <div className="fm-help-two">
-          <button type="button" className={mine === true ? 'yes' : ''} aria-pressed={mine === true} onClick={() => vote(step.asked, true)}>Chci nový</button>
-          <button type="button" className={mine === false ? 'yes' : ''} aria-pressed={mine === false} onClick={() => vote(step.asked, false)}>Nechat původní</button>
+          <button type="button" className={mine === true ? 'yes' : ''} aria-pressed={mine === true} onClick={() => vote(step.asked, true)}>{t('Chci nový')}</button>
+          <button type="button" className={mine === false ? 'yes' : ''} aria-pressed={mine === false} onClick={() => vote(step.asked, false)}>{t('Nechat původní')}</button>
         </div>
       </>;
       case 'thanks': return <div className="fm-help-thanks">
@@ -192,7 +194,7 @@ export function LyricsHelp({ songId, shown, now, news, onCall, onVote, onLook, o
 
   return (
     <div className="fm-help" data-shown={shown} onKeyDown={e => { if (e.key === 'Escape' && open) close(); }}>
-      <button type="button" className="fm-headbtn" tabIndex={shown ? 0 : -1} aria-expanded={open} onClick={() => { if (step.at === 'closed') { onSound('pick'); setStep({ at: 'ask' }); } else if (step.at === 'ask') close(); }}><Captions size={18} aria-hidden />Nesedí text?</button>
+      <button type="button" className="fm-headbtn" tabIndex={shown ? 0 : -1} aria-expanded={open} onClick={() => { if (step.at === 'closed') { onSound('pick'); setStep({ at: 'ask' }); } else if (step.at === 'ask') close(); }}><Captions size={18} aria-hidden />{t('Nesedí text?')}</button>
       <div ref={card} className="fm-help-card" data-open={open} role="status" inert={!open}>{last.current}</div>
     </div>
   );

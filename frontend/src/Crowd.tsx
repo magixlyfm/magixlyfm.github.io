@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent, ReactNode } from 'react';
 import { AudioWaveform, CalendarRange, CarFront, Disc3, Guitar, Heart, MapPin, MicVocal, Music, Shuffle, SkipForward, ThumbsDown, ThumbsUp, TrendingDown, TrendingUp } from 'lucide-react';
 import type { Choice, Poll, Reactions as Counts } from './types';
+import { inside, t, useLang } from './i18n';
 
 export type Kind = 'like' | 'dislike';
 
@@ -130,7 +131,7 @@ export function Reactions({ counts, shown, onReact }: { counts?: Counts; shown: 
     const n = Math.max(0, all + Number(mine === kind) - Number(theirs === kind));
     const Icon = kind === 'like' ? ThumbsUp : ThumbsDown;
     return (
-      <button type="button" className="fm-react" data-kind={kind} aria-pressed={mine === kind} aria-label={`${label}${n ? `, celkem ${n}` : ''}`} title={mine === kind ? 'Vzít zpátky' : label} tabIndex={shown ? 0 : -1} onClick={() => press(kind)}>
+      <button type="button" className="fm-react" data-kind={kind} aria-pressed={mine === kind} aria-label={n ? t('{x}, celkem {n}', { x: label, n }) : label} title={mine === kind ? t('Vzít zpátky') : label} tabIndex={shown ? 0 : -1} onClick={() => press(kind)}>
         <span className="fm-thumb" aria-hidden="true"><span className="fm-jump"><Icon size={21} /><Icon size={21} fill="currentColor" className="full" /></span></span>
         <span className="fm-sparks" aria-hidden="true" />
         <Roll n={n} />
@@ -139,10 +140,10 @@ export function Reactions({ counts, shown, onReact }: { counts?: Counts; shown: 
   };
   const { at, glide } = place.current;
   return (
-    <div ref={box} className="fm-reactions" data-shown={shown} aria-hidden={!shown} role="group" aria-label="Jak se ti písnička líbí">
+    <div ref={box} className="fm-reactions" data-shown={shown} aria-hidden={!shown} role="group" aria-label={t('Jak se ti písnička líbí')}>
       <span className="fm-pill" data-on={mine !== null} data-glide={glide} style={{ '--at': at } as CSSProperties} aria-hidden="true"><i /></span>
-      {button('like', counts?.likes ?? 0, 'Líbí se mi')}
-      {button('dislike', counts?.dislikes ?? 0, 'Nelíbí se mi')}
+      {button('like', counts?.likes ?? 0, t('Líbí se mi'))}
+      {button('dislike', counts?.dislikes ?? 0, t('Nelíbí se mi'))}
     </div>
   );
 }
@@ -166,7 +167,7 @@ export function Glide({ children }: { children: ReactNode }) {
 
 /** Your choice in a list: an empty ring, and a tick that draws itself. */
 export function Mark({ on }: { on: boolean }) {
-  return <svg className="fm-mark" data-on={on} viewBox="0 0 24 24" width="22" height="22" role={on ? 'img' : undefined} aria-label={on ? 'Tvůj hlas' : undefined} aria-hidden={!on}><circle cx="12" cy="12" r="10" /><circle className="full" cx="12" cy="12" r="11" /><path d="m7.5 12.4 3.1 3.1 6-6.4" pathLength="1" /></svg>;
+  return <svg className="fm-mark" data-on={on} viewBox="0 0 24 24" width="22" height="22" role={on ? 'img' : undefined} aria-label={on ? t('Tvůj hlas') : undefined} aria-hidden={!on}><circle cx="12" cy="12" r="10" /><circle className="full" cx="12" cy="12" r="11" /><path d="m7.5 12.4 3.1 3.1 6-6.4" pathLength="1" /></svg>;
 }
 
 /** The picture behind everything answers too: it swells with a like and sinks with a dislike. */
@@ -210,19 +211,19 @@ const WAYS: Record<string, Look> = {
   stay: { name: 'Nechat hrát', icon: <Heart size={22} />, done: 'Písnička zůstává' }
 };
 const ERAS: Record<string, string> = { 1980: '80. léta', 1990: '90. léta', 2000: 'Nultá léta', 2010: '10. léta', 2020: 'Nové písničky' };
-const STYLES: Record<string, [name: string, to: string, icon: ReactNode]> = {
-  pop: ['Pop', 'pop', <Music size={22} />],
-  dance: ['Taneční', 'taneční hudbu', <Disc3 size={22} />],
-  synth: ['Synth a italo', 'synth a italo', <AudioWaveform size={22} />],
-  rock: ['Rock a indie', 'rock a indie', <Guitar size={22} />],
-  rap: ['Rap a R&B', 'rap a R&B', <MicVocal size={22} />],
-  phonk: ['Phonk', 'phonk', <CarFront size={22} />],
-  cz: ['České a slovenské', 'české a slovenské', <MapPin size={22} />]
+const STYLES: Record<string, [name: string, icon: ReactNode]> = {
+  pop: ['Pop', <Music size={22} />],
+  dance: ['Taneční', <Disc3 size={22} />],
+  synth: ['Synth a italo', <AudioWaveform size={22} />],
+  rock: ['Rock a indie', <Guitar size={22} />],
+  rap: ['Rap a R&B', <MicVocal size={22} />],
+  phonk: ['Phonk', <CarFront size={22} />],
+  cz: ['České a slovenské', <MapPin size={22} />]
 };
 function lookOf(id: string): Look {
   const [about, what] = id.split(':');
-  if (what && about === 'era') return { name: ERAS[what], icon: <strong>{what.slice(2)}</strong>, done: `Přepínáme na ${ERAS[what][0].toLowerCase()}${ERAS[what].slice(1)}` };
-  if (what && STYLES[what]) return { name: STYLES[what][0], icon: STYLES[what][2], done: `Přepínáme na ${STYLES[what][1]}` };
+  if (what && about === 'era') return { name: ERAS[what], icon: <strong>{what.slice(2)}</strong>, done: t('Přepínáme: {x}', { x: inside(t(ERAS[what])) }) };
+  if (what && STYLES[what]) return { name: STYLES[what][0], icon: STYLES[what][1], done: t('Přepínáme: {x}', { x: inside(t(STYLES[what][0])) }) };
   return WAYS[id] || WAYS.new;
 }
 const QUESTIONS = { ask: 'Co s touhle písničkou?', era: 'Jakou dobu chceš?', style: 'Jaký žánr chceš?' };
@@ -230,6 +231,7 @@ const LEAVE = 420;
 
 /** Enough people did not like the song: together they choose what happens with it. */
 export function ChangePoll({ poll, song, voted, now, onChoose }: { poll?: Poll | null; song: string; voted?: string | null; now: () => number; onChoose: (id: string) => void }) {
+  useLang();
   // Stays a moment longer, so it can leave gracefully
   const [last, setLast] = useState<Poll | null>(null);
   const keep = useRef<Poll | null>(null);
@@ -245,14 +247,14 @@ export function ChangePoll({ poll, song, voted, now, onChoose }: { poll?: Poll |
   const about = (o: Poll['options'][number]) => {
     if (o.track) return `${o.track.artist}, ${o.track.title}`;
     const now = o.id === 'era' ? ERAS[String(o.now)] : STYLES[String(o.now)]?.[0];
-    return now ? `Teď hraje: ${now[0].toLowerCase()}${now.slice(1)}` : 'Vybereš v dalším kroku';
+    return now ? t('Teď hraje: {x}', { x: inside(t(now)) }) : t('Vybereš v dalším kroku');
   };
   const rows: { id: Choice | 'stay'; mine: boolean; text: string }[] = [...p.options.map(o => ({ id: o.id, mine: o.id === 'next' && o.track?.id === voted, text: about(o) })), { id: 'stay', mine: false, text: song }];
   const step = p.about || 'ask';
   const left = Math.max(0, p.until - now());
   return (
-    <section className={`fm-poll${poll ? '' : ' leaving'}`} data-result={p.result || undefined} aria-label="Změna písničky">
-      <h2 key={p.result || step} role="status">{p.result ? lookOf(p.result).done : QUESTIONS[step]}</h2>
+    <section className={`fm-poll${poll ? '' : ' leaving'}`} data-result={p.result || undefined} aria-label={t('Změna písničky')}>
+      <h2 key={p.result || step} role="status">{p.result ? t(lookOf(p.result).done) : t(QUESTIONS[step])}</h2>
       <div className="fm-poll-time"><span key={p.until} style={{ '--from': Math.min(1, left / p.length), animationDuration: `${left}ms` } as CSSProperties} /></div>
       <Glide key={`rows-${step}`}><ul>
         {rows.map(({ id, mine, text }) => {
@@ -262,7 +264,7 @@ export function ChangePoll({ poll, song, voted, now, onChoose }: { poll?: Poll |
             <li key={id} data-won={p.result === id || undefined}>
               <button type="button" className="fm-song" data-way={id} disabled={Boolean(p.result) || !poll} aria-pressed={p.mine === id} onClick={() => onChoose(id)} style={{ '--share': total ? votes / total : 0 } as CSSProperties}>
                 <i aria-hidden="true">{icon}</i>
-                <span><b>{mine ? 'Pustit tvůj výběr' : name}</b><span>{text}</span></span>
+                <span><b>{t(mine ? 'Pustit tvůj výběr' : name)}</b><span>{text}</span></span>
                 <em><Roll n={votes} /><Mark on={p.mine === id} /></em>
               </button>
             </li>

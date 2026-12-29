@@ -248,3 +248,11 @@
 .fm .fm-switch[aria-checked='true'] { background: var(--tint); }
 .fm-switch[aria-checked='true'] i { background: var(--deep); transform: translateX(22px); }
 .fm-switch[aria-checked='true']:active i { transform: translateX(17px); }
+
+/* The language: one highlight glides to the chosen one */
+.fm-dialog h3 { margin: 0 0 8px; font-size: 16px; font-weight: 700; }
+.fm-langs { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 42px; margin-bottom: 24px; padding: 4px; border-radius: 12px; background: var(--field); }
+.fm-langs::before { content: ''; position: absolute; top: 4px; left: 4px; width: calc((100% - 8px) / 3); height: 42px; border-radius: 9px; background: var(--tint); transform: translate(calc(var(--col) * 100%), calc(var(--row) * 100%)); transition: transform 0.5s var(--ease); }
+.fm-langs button { position: relative; min-width: 0; border-radius: 9px; font-size: 15px; font-weight: 600; color: var(--soft); transition: color 0.3s; }
+.fm-langs button:hover { color: #fff; }
+.fm .fm-langs button[aria-pressed='true'] { color: var(--deep); }
