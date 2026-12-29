@@ -47,6 +47,7 @@ html, body, #root {
   line-height: 1.22;
   letter-spacing: -0.02em;
   user-select: none;
+  touch-action: none;
   mask-image: linear-gradient(to bottom, transparent 0%, black 14%, black 85%, transparent 100%);
   -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 14%, black 85%, transparent 100%);
 }

@@ -1,6 +1,8 @@
 export type DjTransitionMode = 'echo_out' | 'bass_swap' | 'beat_roll' | 'filter_sweep';
 
 export interface RadioTrack {
+  /** People voted for it before, but it did not win then */
+  wish?: boolean;
   id: string;
   title: string;
   artist: string;
@@ -17,7 +19,7 @@ export interface RadioTrack {
 /** A way to go when people do not like the song: more energy, less, or another style. */
 export type Way = 'up' | 'down' | 'new';
 /** Or the song they have voted for already. */
-export type Choice = Way | 'next' | 'era' | 'style' | `era:${number}` | `style:${string}`;
+export type Choice = Way | 'queue' | 'next' | 'era' | 'style' | `era:${number}` | `style:${string}`;
 
 export interface Reactions { likes: number; dislikes: number; mine: 'like' | 'dislike' | null }
 
@@ -55,6 +57,8 @@ export interface MixPlan {
   /** Which decade or style they chose, such as era:1980 */
   topic?: string;
   pick?: number;
+  /** The song won the vote: which lines fit it, compared with the one before (faster, slower, style:rock…) */
+  voted?: string;
 }
 
 export interface RadioState {

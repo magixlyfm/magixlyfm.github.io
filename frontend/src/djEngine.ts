@@ -1,4 +1,5 @@
-import { SWEEPERS, type Sweeper, type SweeperPool } from './sweepers';
+import { SWEEPERS, type Sweeper, type SweeperPool, type When } from './sweepers';
+import { cuesOf, linesOf, onLines } from './lines';
 import { every, later, sleep } from './ticker';
 import type { MixPlan } from './types';
 
@@ -58,7 +59,7 @@ let heard: string[] = [];
 try { heard = JSON.parse(localStorage.getItem(HEARD) || '[]'); } catch { /* ignore */ }
 if (!Array.isArray(heard)) heard = [];
 function remember(name: string) {
-  heard = [...heard.filter(h => h !== name), name].slice(-150);
+  heard = [...heard.filter(h => h !== name), name].slice(-600);
   try { localStorage.setItem(HEARD, JSON.stringify(heard)); } catch { /* ignore */ }
 }
 /** In a random order, to be taken from the end: first the ones never heard, then those heard the longest ago. */
@@ -74,13 +75,19 @@ const CUES = {
   thanks: ['say_nice', 'say_loveit', 'say_thanks', 'say_ohyes', ...named('say_thanks', [0, 1, 2, 3, 5, 6, 7, 8, 10, 11, 14, 15, 16, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29])],
   noted: ['say_gotit', 'say_noted', ...named('say_noted', [0, 1, 3, 4, 5, 6, 8, 9, 11, 12, 13, 15, 17, 18, 19, 20, 21])],
   back: named('say_back', [0, 1, 2, 4, 5, 6, 7, 9, 10, 11, 13, 14, 15, 16, 17, 18, 19, 20, 21]),
-  voted: named('say_vote', [0, 2, 3, 4, 6, 7, 8, 10, 11, 12, 14, 15, 16, 17, 18, 19, 20, 21])
+  voted: named('say_vote', [0, 2, 3, 4, 6, 7, 8, 10, 11, 12, 14, 15, 16, 17, 18, 19, 20, 21]),
+  back2: named('say_back2_', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]),
+  back3: named('say_back3_', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]),
+  again2: named('say_again2_', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]),
+  again3: named('say_again3_', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]),
+  late: named('say_late_', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])
 };
 export type Cue = keyof typeof CUES;
-const isSpoken = (kind: Cue) => kind === 'thanks' || kind === 'noted' || kind === 'back' || kind === 'voted';
+const SILENT: Cue[] = ['like', 'dislike', 'undo', 'pick', 'near'];
+const isSpoken = (kind: Cue) => !SILENT.includes(kind);
 
 /** The spoken lines for a change the listeners chose: which decade or style it is, if they said so. */
-const poolOf = (plan: MixPlan): SweeperPool | undefined => (plan.asked ? 'next' : plan.topic && plan.topic in SWEEPERS ? plan.topic as SweeperPool : plan.change);
+const poolOf = (plan: MixPlan): SweeperPool | undefined => (plan.asked ? 'next' : [plan.topic, plan.change, plan.voted].find((p): p is SweeperPool => Boolean(p && p in SWEEPERS)));
 
 const pickFrom = <T,>(list: T[], pick: number): T => list[Math.min(list.length - 1, Math.floor(pick * list.length))];
 const OPEN = 20000;
@@ -136,6 +143,12 @@ export class MagixlyDjEngine {
 
   public init(deckA: HTMLAudioElement, deckB: HTMLAudioElement) {
     if (this.ctx) return;
+    // Another language: what was drawn or loaded so far is in the old one. Effects without a voice stay.
+    onLines(() => {
+      this.sweeperBags = { fx: this.sweeperBags.fx };
+      this.sweeperQueue = { fx: this.sweeperQueue.fx };
+      this.cueBags = {};
+    });
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     // Larger buffers: the shortest ones crackle whenever the computer is busy with something else for a moment
     const ctx = new AudioCtx({ latencyHint: PHONE ? 0.2 : 'playback' });
@@ -586,7 +599,7 @@ export class MagixlyDjEngine {
     this.running = mix;
     // Its spoken line has to be here in time
     const pool = poolOf(plan);
-    if (pool) this.queueSweeper(pool, pickFrom(SWEEPERS[pool], plan.pick ?? 0));
+    if (pool) this.queueSweeper(pool, pickFrom(this.fitting(pool), plan.pick ?? 0));
     void this.perform(mix, url, skip);
     return to;
   }
@@ -931,8 +944,13 @@ export class MagixlyDjEngine {
 
   /** Picks the next sweeper: each one of its kind plays before any comes back, also after the page was closed. */
   private drawSweeper(pool: SweeperPool): Sweeper {
-    if (!this.sweeperBags[pool]?.length) this.sweeperBags[pool] = freshest(SWEEPERS[pool], s => s.file);
-    const next = this.sweeperBags[pool]!.pop()!;
+    const fits = (l: Sweeper) => !l.when || this.fits(l.when);
+    // The others wait in the bag for their moment
+    if (!this.sweeperBags[pool]?.some(fits)) this.sweeperBags[pool] = freshest(linesOf(pool), s => s.file);
+    const bag = this.sweeperBags[pool]!;
+    let at = bag.length - 1;
+    while (at > 0 && !fits(bag[at])) at--;
+    const [next] = bag.splice(at, 1);
     if (pool !== 'fx') remember(next.file);
     return next;
   }
@@ -987,7 +1005,7 @@ export class MagixlyDjEngine {
   private loadCue(name: string): Promise<AudioBuffer | null> {
     let cue = this.cues.get(name);
     if (!cue) {
-      cue = fetch(`sweepers/ui/${name}.mp3`).then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`)))).then(d => this.ctx!.decodeAudioData(d)).catch(() => null);
+      cue = fetch(`sweepers/${name.includes('/') ? name : `ui/${name}`}.mp3`).then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`)))).then(d => this.ctx!.decodeAudioData(d)).catch(() => null);
       this.cues.set(name, cue);
     }
     return cue;
@@ -1006,7 +1024,7 @@ export class MagixlyDjEngine {
     }
     const spoken = isSpoken(kind);
     if (spoken && !this.voice) return;
-    if (!this.cueBags[kind]?.length) this.cueBags[kind] = freshest(CUES[kind], n => n);
+    if (!this.cueBags[kind]?.length) this.cueBags[kind] = freshest(cuesOf(kind, CUES[kind]), n => n);
     const name = this.cueBags[kind]!.pop()!;
     remember(name);
     const asked = performance.now();
@@ -1046,10 +1064,15 @@ export class MagixlyDjEngine {
     if (!this.voice) { this.hush(); this.stopSweeper(); }
   }
 
+  /** Whether a line makes sense right now (App.tsx knows what is on the page). */
+  private fits: (when: When) => boolean = () => true;
+  private fitting(pool: SweeperPool) { return linesOf(pool).filter(l => !l.when || this.fits(l.when)); }
+  public setFits(fits: (when: When) => boolean) { this.fits = fits; }
+
   public speak(pool: SweeperPool, pick: number) {
     if (!this.voice) return;
-    const list = SWEEPERS[pool];
-    if (!list?.length) return;
+    const list = this.fitting(pool);
+    if (!list.length) return;
     this.queueSweeper(pool, pickFrom(list, pick));
     void this.playSweeper(pool);
   }

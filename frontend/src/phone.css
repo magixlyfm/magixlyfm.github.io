@@ -1,0 +1,86 @@
+/*
+ * Small screens. Loaded last. Everything fits on one screen, so nothing has to be scrolled: the cover and the lyrics take
+ * what is left between the header and the vote. No frosted glass here: blurring moving lyrics is what makes phones stutter.
+ */
+.fm-unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.fm-admin { display: inline-flex; align-items: center; gap: 6px; }
+.fm-nocover { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 4px; background: var(--raised); color: var(--soft); }
+.fm-chosen { grid-template-columns: 48px minmax(0, 1fr); }
+.fm-chosen p { grid-column: 1 / -1; margin: 2px 0 4px; font-size: 14px; line-height: 1.4; color: var(--soft); }
+.fm-poll-why { margin: 6px 12px 4px; font-size: 15px; line-height: 1.45; color: var(--tint); animation: cr-way 0.65s var(--ease) 0.2s backwards; }
+.fm-poll[data-result='queue'] .fm-poll-time { opacity: 1; }
+
+/* Middle widths: the wave gets the whole width above the buttons */
+@media (min-width: 860px) and (max-width: 1080px) {
+  .fm { --bar: 132px; }
+  .fm-player { grid-template-columns: auto minmax(0, 1fr) 150px; grid-template-rows: auto auto; align-content: center; gap: 8px 26px; padding: 0 28px; }
+  .fm-wave { grid-column: 1 / -1; order: -1; }
+  .fm-wave canvas { height: 34px; }
+}
+
+@media (max-width: 859px) {
+  html, body { overscroll-behavior: none; }
+  .fm {
+    --safe: env(safe-area-inset-bottom, 0px);
+    --bar: calc(112px + var(--safe));
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+    grid-template-rows: auto clamp(0px, 11dvh, 110px) minmax(0, 1fr) auto var(--bar);
+  }
+  .fm button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  .fm-bg { height: min(100vw, 50dvh);
+    -webkit-mask-image: linear-gradient(180deg, #000 30%, rgba(0, 0, 0, 0.35) 62%, transparent 96%); mask-image: linear-gradient(180deg, #000 30%, rgba(0, 0, 0, 0.35) 62%, transparent 96%); }
+  .fm-head { padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 8px; }
+
+  .fm-vote, .fm-poll, .fm-player { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .fm-vote { margin: 0 10px 10px; padding: 10px 4px 4px; border-radius: 18px; background: color-mix(in oklab, var(--deep) 90%, var(--raised)); }
+  .fm-vote h2 { padding: 0 12px 4px; font-size: 16px; }
+  .fm-vote ul { gap: 2px; }
+  .fm-actions { flex-wrap: wrap; gap: 10px 22px; }
+  .fm-actions > * { white-space: nowrap; }
+  .fm-admin { width: 100%; }
+  .fm-vote .fm-song { grid-template-columns: 42px minmax(0, 1fr) auto; gap: 12px; padding: 5px 12px 5px 10px; border-radius: 12px; }
+  .fm-vote .fm-song :is(img, .fm-nocover) { width: 42px; height: 42px; }
+  .fm-song b { font-size: 15px; }
+  .fm-chosen p { font-size: 13px; }
+
+  .fm-player { position: relative; bottom: auto; height: auto; gap: 8px 14px; padding: 0 16px var(--safe); background: var(--deep); }
+  .fm-wave canvas { height: 26px; }
+
+  .fm-poll { grid-area: 1 / 1 / -1 / -1; position: absolute; padding-bottom: 10px; max-height: calc(100dvh - var(--bar) - 70px); overflow-y: auto; overscroll-behavior: contain; background: var(--deep); }
+  .fm-floats { position: absolute; }
+  .fm-overlay { align-items: end; padding: 0; overscroll-behavior: contain; }
+  .fm-dialog { max-width: none; max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain; padding: 22px 18px calc(18px + env(safe-area-inset-bottom, 0px)); border-radius: 22px 22px 0 0; }
+}
+@media (max-width: 345px) {
+  .fm-logo { font-size: 16px; }
+  .fm-tools { gap: 4px; }
+  .fm .fm-headbtn { padding: 0 8px; font-size: 11.5px; }
+}
+/* Low screens: the cover stays behind, the lyrics get its place */
+@media (max-width: 859px) and (max-height: 640px) {
+  .fm { grid-template-rows: auto 0 minmax(0, 1fr) auto var(--bar); }
+  .fm-bg { opacity: 0.4 !important; }
+}
+/* A phone on its side: lyrics beside the vote, everything in one row at the bottom */
+@media (max-height: 520px) and (orientation: landscape) {
+  .fm {
+    --bar: calc(66px + env(safe-area-inset-bottom, 0px));
+    height: 100dvh; min-height: 0; overflow: hidden;
+    grid-template-columns: minmax(0, 1fr) minmax(250px, 38vw);
+    grid-template-rows: auto minmax(0, 1fr) var(--bar);
+    grid-template-areas: 'head head' 'lyrics vote' 'player player';
+  }
+  .fm-bg { left: auto; right: 0; width: 60vw; height: 100%; -webkit-mask-image: linear-gradient(90deg, transparent, #000 60%); mask-image: linear-gradient(90deg, transparent, #000 60%); }
+  .fm-head { flex-wrap: nowrap; padding: 10px 20px 4px; }
+  .fm-status { order: 0; width: auto; }
+  .fm-vote { align-self: end; margin: 0 12px 8px 0; }
+  .fm-poll { grid-area: 1 / 1 / -1 / -1; position: absolute; bottom: var(--bar); left: auto; right: 12px; width: min(420px, 60vw); max-height: calc(100dvh - var(--bar) - 12px); border-radius: 18px 18px 0 0; }
+  .fm-player { grid-template-columns: auto minmax(90px, 170px) minmax(0, 1fr); grid-template-rows: auto; gap: 16px; padding: 0 16px env(safe-area-inset-bottom, 0px); }
+  .fm-volume { display: none; }
+  .fm-meta { order: 1; }
+  .fm-wave { grid-column: auto; order: 2; }
+  .fm-wave canvas { height: 30px; }
+  .lyric-stage { font-size: 1.6rem !important; }
+}

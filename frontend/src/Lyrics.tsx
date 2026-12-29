@@ -390,14 +390,40 @@ export const Lyrics = memo(function Lyrics({ songId, lines: given, synced, loadi
 
     let browse = 0;
     let browsedAt = -Infinity;
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
+    const browseBy = (by: number) => {
       const last = cache[cache.length - 1];
-      const by = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY;
+      if (!last) return;
       browse = Math.max(-camera - stageHeight * 0.2, Math.min(last.top - camera, browse + by));
       browsedAt = performance.now();
     };
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      browseBy(e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY);
+    };
     stage.addEventListener('wheel', onWheel, { passive: false });
+    // A finger moves the lyrics with it, and a flick sends them on
+    let finger: { id: number; y: number; at: number; speed: number } | null = null;
+    const onDown = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' || finger) return;
+      finger = { id: e.pointerId, y: e.clientY, at: e.timeStamp, speed: 0 };
+      stage.setPointerCapture(e.pointerId);
+    };
+    const onMove = (e: PointerEvent) => {
+      if (finger?.id !== e.pointerId) return;
+      const by = finger.y - e.clientY;
+      const took = Math.max(1, e.timeStamp - finger.at);
+      finger = { id: finger.id, y: e.clientY, at: e.timeStamp, speed: finger.speed * 0.6 + (by / took) * 0.4 };
+      if (by) browseBy(by);
+    };
+    const onUp = (e: PointerEvent) => {
+      if (finger?.id !== e.pointerId) return;
+      if (e.type === 'pointerup' && e.timeStamp - finger.at < 60 && Math.abs(finger.speed) > 0.25) browseBy(finger.speed * 260);
+      finger = null;
+    };
+    stage.addEventListener('pointerdown', onDown);
+    stage.addEventListener('pointermove', onMove);
+    stage.addEventListener('pointerup', onUp);
+    stage.addEventListener('pointercancel', onUp);
 
     // The graphics card moves the lines on its own from start to end (Web Animations), so nothing the page does
     // meanwhile can make them stutter. The path is the spring's, worked out ahead.
@@ -573,6 +599,10 @@ export const Lyrics = memo(function Lyrics({ songId, lines: given, synced, loadi
       cancelAnimationFrame(measuring);
       resized.disconnect();
       stage.removeEventListener('wheel', onWheel);
+      stage.removeEventListener('pointerdown', onDown);
+      stage.removeEventListener('pointermove', onMove);
+      stage.removeEventListener('pointerup', onUp);
+      stage.removeEventListener('pointercancel', onUp);
       for (const c of cache) c.glide?.cancel();
     };
   }, [lines, synced, readClock]);

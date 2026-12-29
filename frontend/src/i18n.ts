@@ -27,6 +27,7 @@ const listening = new Set<() => void>();
 const listen = (f: () => void) => { listening.add(f); return () => { listening.delete(f); }; };
 
 export const getLang = () => lang;
+export const onLang = (f: () => void) => { listening.add(f); };
 export function setLang(l: Lang) {
   lang = l;
   document.documentElement.lang = l;

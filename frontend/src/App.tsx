@@ -1,10 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
-import {
-  Play, Pause, Volume2, VolumeX,
-  Minus, Plus, Settings2
-} from 'lucide-react';
-import { djEngine } from './djEngine';
+import { Play, Pause, Volume2, VolumeX, Minus, Plus, Settings2, ExternalLink, Music2 } from 'lucide-react';
+import { djEngine, type Cue } from './djEngine';
 import { useCoverTint } from './coverColor';
 import { LyricsHelp } from './LyricsHelp';
 import type { LyricsAnswer, LyricsNews } from './LyricsHelp';
@@ -52,6 +49,7 @@ function largeCover(url: string): string {
 /** Album cover. Google refuses some requests that carry a referrer, so send none and fall back to our backend proxy. */
 function Cover({ url, serverUrl, alt = '' }: { url: string; serverUrl: string; alt?: string }) {
   const [failedUrl, setFailedUrl] = useState<string>('');
+  if (!url) return <span className="fm-nocover" aria-hidden="true"><Music2 size={20} /></span>;
   const src = failedUrl === url ? `${serverUrl}/api/proxy-image?url=${encodeURIComponent(url)}` : url;
   return <img src={src} alt={alt} referrerPolicy="no-referrer" onError={() => setFailedUrl(url)} />;
 }
@@ -256,7 +254,7 @@ export default function App() {
 
   useEffect(() => {
     const socket = io(serverUrl, {
-      auth: { clientId, knows: 'topics' },
+      auth: { clientId, knows: 'topics', can: 'queue' },
       transports: ['websocket', 'polling']
     });
     socketRef.current = socket;
@@ -315,6 +313,20 @@ export default function App() {
       if (isTunedInRef.current) djEngine.speak(event, pick);
     });
 
+    socket.on('vote:late', ({ id }: { id: string }) => {
+      window.clearTimeout(lateRef.current);
+      setLate({ id, n: Date.now() });
+      lateRef.current = window.setTimeout(() => setLate(null), 7000);
+      // The change itself may be talking: then right after it
+      const say = (tries: number) => {
+        if (!isTunedInRef.current) return;
+        if (!djEngine.speaking) djEngine.cue('late');
+        else if (tries) lateSayRef.current = window.setTimeout(say, 400, tries - 1);
+      };
+      window.clearTimeout(lateSayRef.current);
+      lateSayRef.current = window.setTimeout(say, 260, 14);
+    });
+
     socket.on('radio:mix', (evt: { roundId: number; nextTrack: RadioTrack; skip: boolean; mix: MixPlan }) => {
       if (!evt?.nextTrack || !evt.mix) return;
       mixRoundRef.current = evt.roundId;
@@ -338,26 +350,34 @@ export default function App() {
   }, [serverUrl, clientId]);
 
   // Every press answers with a sound; now and then somebody even says something
+  /** Voted when the next song was on its way already */
+  const [late, setLate] = useState<{ id: string; n: number } | null>(null);
+  const lateRef = useRef(0);
+  const lateSayRef = useRef(0);
   const thankedRef = useRef<{ at: number; play: string }>({ at: 0, play: '' });
   const thankRef = useRef(0);
-  const backRef = useRef(0);
+  /** How many times a dislike of this song has been taken back: the radio has something new to say each time. */
+  const undoneRef = useRef<{ play: string; n: number }>({ play: '', n: 0 });
   const react = (kind: Kind, now: Kind | null) => {
     window.clearTimeout(thankRef.current);
     socketRef.current?.emit('react', kind);
     djEngine.cue(now ?? 'undo');
+    const play = radioStateRef.current?.currentTrack ? playOf(radioStateRef.current.currentTrack) : '';
+    if (undoneRef.current.play !== play) undoneRef.current = { play, n: 0 };
+    const say = (what: Cue, wait: number) => { thankRef.current = window.setTimeout(() => { if (!djEngine.speaking) djEngine.cue(what); }, wait); };
     if (!now) {
       // A dislike by mistake: nothing happens and somebody says so. With the question open the radio answers to all.
-      if (kind !== 'dislike' || radioStateRef.current?.poll || Date.now() - backRef.current < 15000) return;
-      thankRef.current = window.setTimeout(() => {
-        if (djEngine.speaking) return;
-        backRef.current = Date.now();
-        djEngine.cue('back');
-      }, 320);
+      if (kind !== 'dislike') return;
+      const n = ++undoneRef.current.n;
+      if (!radioStateRef.current?.poll) say(n === 1 ? 'back' : n === 2 ? 'back2' : 'back3', 320);
       return;
     }
     pulse(now);
+    if (now === 'dislike' && undoneRef.current.n) { // the same thumb again
+      if (!radioStateRef.current?.poll) say(undoneRef.current.n === 1 ? 'again2' : 'again3', 420);
+      return;
+    }
     const thanked = thankedRef.current;
-    const play = radioStateRef.current?.currentTrack ? playOf(radioStateRef.current.currentTrack) : '';
     if (Date.now() - thanked.at < (play === thanked.play ? 25000 : 8000)) return;
     // The radio itself may have something to say to it, that comes first
     thankRef.current = window.setTimeout(() => {
@@ -366,6 +386,22 @@ export default function App() {
       djEngine.cue(now === 'like' ? 'thanks' : 'noted');
     }, 650);
   };
+
+  // What the radio may say right now: it asks for a vote only while there is one, and for a like only from those who have not said
+  const hasWordsRef = useRef(false);
+  hasWordsRef.current = lyrics.length > 0;
+  useEffect(() => djEngine.setFits(when => {
+    const s = radioStateRef.current;
+    const hour = new Date().getHours();
+    if (when === 'day') return hour >= 6 && hour < 18;
+    if (when === 'night') return hour >= 19 || hour < 5;
+    if (!s) return false;
+    if (when === 'sing') return hasWordsRef.current;
+    if (when === 'likes') return (s.reactions?.likes ?? 0) > 2;
+    if (when === 'react') return Boolean(s.reactions && !s.reactions.mine && !s.poll);
+    const open = !s.chosenNext && !s.poll && s.songCandidates.length > 1;
+    return open && (when === 'hope' || (!s.mySongVote && (when !== 'three' || s.songCandidates.length === 3)));
+  }), []);
 
   // Only those who listen have a say
   useEffect(() => { socketRef.current?.emit('tuned', isTunedIn); }, [isTunedIn, serverUrl]);
@@ -502,7 +538,8 @@ export default function App() {
     djEngine.cue('pick');
     if (mine === trackId || djEngine.speaking || Date.now() - votedRef.current < 15000) return;
     votedRef.current = Date.now();
-    window.setTimeout(() => { if (!djEngine.speaking) djEngine.cue('voted'); }, 200);
+    const coming = mixRoundRef.current > (radioStateRef.current?.roundId ?? 0);
+    window.setTimeout(() => { if (!djEngine.speaking && !coming) djEngine.cue('voted'); }, 330);
   };
   const handleSaveServer = () => {
     const clean = serverInput.trim().replace(/\/$/, '');
@@ -575,6 +612,9 @@ export default function App() {
 
       <section className="fm-vote">
         <Swap as="h2" text={radioState?.chosenNext ? t('Jako další hraje') : t('Co má hrát dál?')} />
+        <div className="fm-late" data-open={late !== null} role="status"><div>
+          {late && <p key={late.n}><svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><circle cx="12" cy="12" r="10" pathLength="1" /><path d="M12 6.5V12l3.6 2.2" pathLength="1" /></svg><span><b>{t('Hlas si schováme')}</b>{t('Další písnička už je na cestě. Tvoji pustíme, až se bude hodit.')}</span></p>}
+        </div></div>
         {radioState?.chosenNext ? (
           <div className="fm-song fm-chosen" key={playOf(radioState.chosenNext)}>
             <Cover url={radioState.chosenNext.coverUrl} serverUrl={serverUrl} />
@@ -582,6 +622,7 @@ export default function App() {
               <b>{radioState.chosenNext.title}</b>
               <span>{radioState.chosenNext.artist}</span>
             </span>
+            <p>{t('Skladba je z fronty, a ta má přednost před hlasováním. Další výběr bude zase na vás.')}</p>
           </div>
         ) : <Glide><ul>
           {candidates.map(({ item: cand, leaving }) => {
@@ -589,7 +630,7 @@ export default function App() {
             const share = totalSongVotes > 0 ? votes / totalSongVotes : 0;
             const isMine = radioState?.mySongVote === cand.id;
             return (
-              <li key={cand.id} className={leaving ? 'leaving' : undefined}>
+              <li key={cand.id} className={leaving ? 'leaving' : undefined} data-kept={late?.id === cand.id || undefined}>
                 <button
                   type="button"
                   className="fm-song"
@@ -601,7 +642,7 @@ export default function App() {
                   <Cover url={cand.coverUrl} serverUrl={serverUrl} />
                   <span>
                     <b>{cand.title}</b>
-                    <span>{cand.artist}</span>
+                    <span>{cand.artist}{cand.wish ? `, ${t('tu jste chtěli dřív')}` : ''}</span>
                   </span>
                   <em>
                     <Roll n={votes} />
@@ -620,7 +661,7 @@ export default function App() {
       <section className="fm-player" aria-label={t('Přehrávač')}>
         <Wave songId={current?.id || ''} serverUrl={serverUrl} duration={radioState?.duration || 0} readClock={readPosition} power={power} />
         <div className="fm-controls">
-          <button type="button" className="fm-play" onClick={handleTuneInToggle} disabled={!current}>
+          <button type="button" className="fm-play" onClick={handleTuneInToggle} disabled={!current} aria-label={t(power === 'off' ? 'Naladit rádio' : power === 'tuning' ? 'Ladím' : 'Vypnout')}>
             <i aria-hidden="true">
               <Play size={20} fill="currentColor" strokeWidth={0} />
               <Pause size={20} fill="currentColor" strokeWidth={0} />
@@ -710,7 +751,7 @@ export default function App() {
             <p>{t('Na tomhle počítači http://localhost:3005, pro ostatní odkaz z tunelu.')}</p>
 
             <div className="fm-actions">
-              <a href="#admin" target="_blank" className="fm-textbtn fm-admin">{t('Správa písniček')}</a>
+              <a href="#admin" target="_blank" rel="noopener" className="fm-textbtn fm-admin" title={t('Otevře se v nové záložce')}>{t('Správa písniček')}<ExternalLink size={15} aria-hidden /><span className="fm-unseen">, {t('Otevře se v nové záložce')}</span></a>
               <button type="button" className="fm-textbtn" onClick={closeSettings}>{t('Zavřít')}</button>
               <button type="button" className="fm-save" onClick={handleSaveServer}>{t('Uložit adresu')}</button>
             </div>

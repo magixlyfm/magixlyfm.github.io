@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent, ReactNode } from 'react';
-import { AudioWaveform, CalendarRange, CarFront, Disc3, Guitar, Heart, MapPin, MicVocal, Music, Shuffle, SkipForward, ThumbsDown, ThumbsUp, TrendingDown, TrendingUp } from 'lucide-react';
+import { AudioWaveform, CalendarRange, CarFront, Disc3, Guitar, Heart, MapPin, MicVocal, Music, Shuffle, SkipForward, ThumbsDown, ThumbsUp, TrendingDown, TrendingUp, ListMusic } from 'lucide-react';
 import type { Choice, Poll, Reactions as Counts } from './types';
 import { inside, t, useLang } from './i18n';
 
@@ -189,7 +189,7 @@ export function Floats({ items }: { items: Float[] }) {
       {items.map(({ n, kind }) => {
         const Icon = FLOATS[kind];
         // Looks random, but stays the same whenever it is drawn again
-        const dice = (k: number) => ((n * 7919 + k * 104729) % 997) / 997;
+        const dice = (k: number) => { const x = Math.sin(n * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x); };
         return (
           <span key={n} style={{ '--x': `${dice(1) * 100}%`, '--sway': `${dice(2) * 70 - 35}px`, '--late': `${dice(3) * 0.35}s`, '--size': 0.8 + dice(4) * 0.6 } as CSSProperties}>
             <Icon size={26} fill={kind === 'like' || kind === 'dislike' || kind === 'love' ? 'currentColor' : 'none'} />
@@ -208,6 +208,7 @@ const WAYS: Record<string, Look> = {
   new: { name: 'Něco úplně jiného', icon: <Shuffle size={22} />, done: 'Měníme styl' },
   era: { name: 'Jinou dobu', icon: <CalendarRange size={22} />, done: '' },
   style: { name: 'Jiný žánr', icon: <Music size={22} />, done: '' },
+  queue: { name: 'Další z fronty', icon: <ListMusic size={22} />, done: 'Pouštíme další z fronty' },
   stay: { name: 'Nechat hrát', icon: <Heart size={22} />, done: 'Písnička zůstává' }
 };
 const ERAS: Record<string, string> = { 1980: '80. léta', 1990: '90. léta', 2000: 'Nultá léta', 2010: '10. léta', 2020: 'Nové písničky' };
@@ -249,7 +250,9 @@ export function ChangePoll({ poll, song, voted, now, onChoose }: { poll?: Poll |
     const now = o.id === 'era' ? ERAS[String(o.now)] : STYLES[String(o.now)]?.[0];
     return now ? t('Teď hraje: {x}', { x: inside(t(now)) }) : t('Vybereš v dalším kroku');
   };
-  const rows: { id: Choice | 'stay'; mine: boolean; text: string }[] = [...p.options.map(o => ({ id: o.id, mine: o.id === 'next' && o.track?.id === voted, text: about(o) })), { id: 'stay', mine: false, text: song }];
+  const queued = p.result === 'queue';
+  const first = queued ? p.options[0]?.track : undefined;
+  const rows: { id: Choice | 'stay'; mine: boolean; text: string }[] = [...p.options.map(o => ({ id: o.id, mine: o.id === 'next' && o.track?.id === voted, text: about(o) })), ...(queued ? [] : [{ id: 'stay' as const, mine: false, text: song }])];
   const step = p.about || 'ask';
   const left = Math.max(0, p.until - now());
   return (
@@ -264,13 +267,14 @@ export function ChangePoll({ poll, song, voted, now, onChoose }: { poll?: Poll |
             <li key={id} data-won={p.result === id || undefined}>
               <button type="button" className="fm-song" data-way={id} disabled={Boolean(p.result) || !poll} aria-pressed={p.mine === id} onClick={() => onChoose(id)} style={{ '--share': total ? votes / total : 0 } as CSSProperties}>
                 <i aria-hidden="true">{icon}</i>
-                <span><b>{t(mine ? 'Pustit tvůj výběr' : name)}</b><span>{text}</span></span>
-                <em><Roll n={votes} /><Mark on={p.mine === id} /></em>
+                <span><b>{first ? first.title : t(mine ? 'Pustit tvůj výběr' : name)}</b><span>{first ? first.artist : text}</span></span>
+                {!queued && <em><Roll n={votes} /><Mark on={p.mine === id} /></em>}
               </button>
             </li>
           );
         })}
       </ul></Glide>
+      {queued && <p className="fm-poll-why">{t('Písnička neměla úspěch. Skladby ve frontě mají přednost před hlasováním, proto teď hraje první z nich.')}</p>}
     </section>
   );
 }

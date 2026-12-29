@@ -4,6 +4,7 @@ import './index.css';
 import './radio.css';
 import './motion.css';
 import './crowd.css';
+import './phone.css';
 import App from './App';
 
 const Admin = lazy(() => import('./Admin'));

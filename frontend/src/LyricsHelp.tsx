@@ -146,7 +146,7 @@ export function LyricsHelp({ songId, shown, now, news, onCall, onVote, onLook, o
   const time = (a: Asked) => { const left = Math.max(0, a.until - now()); return <div className="fm-poll-time"><span key={a.key} style={{ '--from': Math.min(1, left / a.length), animationDuration: `${left}ms` } as CSSProperties} /></div>; };
   const clock = useRef<{ key: string; bar: ReactNode }>({ key: '', bar: null });
   if ((step.at === 'waiting' || step.at === 'vote') && clock.current.key !== step.asked.key) clock.current = { key: step.asked.key, bar: time(step.asked) };
-  const head = (title: string) => <header><b>{title}</b><button type="button" className="fm-help-x" onClick={() => close()} aria-label={t('Zavřít')}><X size={18} /></button></header>;
+  const head = (title: string) => <div className="fm-help-head"><b>{title}</b><button type="button" className="fm-help-x" onClick={() => close()} aria-label={t('Zavřít')}><X size={18} /></button></div>;
   const body = (): ReactNode => {
     switch (step.at) {
       case 'ask': return <>
