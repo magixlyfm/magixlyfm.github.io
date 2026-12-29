@@ -7,7 +7,8 @@ import {
 import { djEngine } from './djEngine';
 import { useCoverTint } from './coverColor';
 import { Lyrics, type SongClock } from './Lyrics';
-import { Wave } from './Wave';
+import { Wave, type Power } from './Wave';
+import { Swap, useDeparting } from './motion';
 import { getInitialBackendUrl } from './serverUrl';
 import type { LyricLine, MixPlan, RadioState, RadioTrack } from './types';
 
@@ -61,6 +62,10 @@ export default function App() {
   const [connected, setConnected] = useState<boolean>(false);
   const [radioState, setRadioState] = useState<RadioState | null>(null);
   const [isTunedIn, setIsTunedIn] = useState<boolean>(false);
+  const [sounding, setSounding] = useState<boolean>(false); // tuned in and really playing in the right place
+  const soundingRef = useRef<boolean>(false);
+  soundingRef.current = sounding;
+  const [closing, setClosing] = useState<boolean>(false);
   const [volume, setVolume] = useState<number>(0.88);
   const [muted, setMuted] = useState<boolean>(false);
   const [lyricOffset, setLyricOffset] = useState<number>(getInitialLyricOffset);
@@ -270,6 +275,11 @@ export default function App() {
       const latency = djEngine.getOutputLatency();
       latencyRef.current += (latency - latencyRef.current) * (latencyRef.current === 0 ? 1 : 0.02);
       const runs = el.readyState >= 2 && !el.paused && !el.seeking;
+      // Until the sound has arrived where the broadcast is, the page goes on by the radio's own time
+      const live = state ? (serverNow() - state.startedAt) / 1000 : null;
+      if (state && live !== null && !waitingForSwapRef.current && (!runs || !soundingRef.current || Math.abs(el.currentTime - live) > 1.5)) {
+        return { time: Math.max(0, Math.min(state.duration, live)), rate: 1 };
+      }
       return { time: Math.max(0, el.currentTime - latencyRef.current), rate: runs ? el.playbackRate || 1 : 0 };
     }
     if (!state) return { time: 0, rate: 0 };
@@ -279,6 +289,27 @@ export default function App() {
     const clock = readPosition();
     return { ...clock, time: clock.time - lyricOffsetRef.current };
   }, [readPosition]);
+
+  useEffect(() => {
+    if (!isTunedIn) { setSounding(false); return; }
+    const since = performance.now();
+    const timer = window.setInterval(() => {
+      const el = getActiveDeckEl();
+      const state = radioStateRef.current;
+      if (!el || !state || el.paused || el.seeking || el.readyState < 3) return;
+      // Settled where the broadcast is; on a poor connection a little further off has to do
+      if (Math.abs(el.currentTime - (serverNow() - state.startedAt) / 1000) > (performance.now() - since < 5000 ? 0.4 : 1.4)) return;
+      window.clearInterval(timer);
+      setSounding(true);
+    }, 80);
+    return () => window.clearInterval(timer);
+  }, [isTunedIn]);
+  const power: Power = !isTunedIn ? 'off' : sounding ? 'on' : 'tuning';
+
+  const closeSettings = () => {
+    setClosing(true);
+    window.setTimeout(() => { setShowSettings(false); setClosing(false); }, 230);
+  };
 
   const handleTuneInToggle = () => {
     if (!radioState?.currentTrack) return;
@@ -293,7 +324,6 @@ export default function App() {
     } else {
       tuneToLive(radioState.currentTrack);
       if (radioState.nextTrack) djEngine.preload(streamUrl(serverUrl, radioState.nextTrack.id));
-      void djEngine.playSweeper('station');
       setIsTunedIn(true);
     }
   };
@@ -304,7 +334,7 @@ export default function App() {
     if (!clean) return;
     localStorage.setItem('magixly-fm-server', clean);
     setServerUrl(clean);
-    setShowSettings(false);
+    closeSettings();
   };
 
   const totalSongVotes = Object.values(radioState?.songVoteCounts || {}).reduce((a, b) => a + b, 0);
@@ -323,10 +353,11 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [coverId, coverUrl]);
   const tint = useCoverTint(current?.coverUrl, serverUrl);
+  const candidates = useDeparting(radioState?.songCandidates || []);
   const shownVolume = muted ? 0 : volume;
 
   return (
-    <div className="fm" style={{ '--hue': tint.hue, '--strength': tint.strength } as React.CSSProperties}>
+    <div className="fm" data-power={power} style={{ '--hue': tint.hue, '--strength': tint.strength } as React.CSSProperties}>
       <div className="fm-bg" aria-hidden="true">
         {covers.map(c => <Cover key={c.id} url={largeCover(c.url)} serverUrl={serverUrl} />)}
       </div>
@@ -354,9 +385,9 @@ export default function App() {
       </section>
 
       <section className="fm-vote">
-        <h2>{radioState?.chosenNext ? 'Jako další hraje' : 'Co má hrát dál?'}</h2>
+        <Swap as="h2" text={radioState?.chosenNext ? 'Jako další hraje' : 'Co má hrát dál?'} />
         {radioState?.chosenNext ? (
-          <div className="fm-song fm-chosen">
+          <div className="fm-song fm-chosen" key={radioState.chosenNext.id}>
             <Cover url={radioState.chosenNext.coverUrl} serverUrl={serverUrl} />
             <span>
               <b>{radioState.chosenNext.title}</b>
@@ -364,15 +395,16 @@ export default function App() {
             </span>
           </div>
         ) : <ul>
-          {(radioState?.songCandidates || []).map((cand) => {
+          {candidates.map(({ item: cand, leaving }) => {
             const votes = radioState?.songVoteCounts[cand.id] || 0;
             const share = totalSongVotes > 0 ? votes / totalSongVotes : 0;
             const isMine = radioState?.mySongVote === cand.id;
             return (
-              <li key={cand.id}>
+              <li key={cand.id} className={leaving ? 'leaving' : undefined}>
                 <button
                   type="button"
                   className="fm-song"
+                  disabled={leaving}
                   aria-pressed={isMine}
                   onClick={() => handleVoteSong(cand.id)}
                   style={{ '--share': share } as React.CSSProperties}
@@ -384,7 +416,7 @@ export default function App() {
                   </span>
                   <em>
                     {isMine && <Check size={16} strokeWidth={3} aria-label="Tvůj hlas" />}
-                    {votes > 0 && formatVotes(votes)}
+                    {votes > 0 && <b key={votes}>{formatVotes(votes)}</b>}
                   </em>
                 </button>
               </li>
@@ -394,16 +426,19 @@ export default function App() {
       </section>
 
       <section className="fm-player" aria-label="Přehrávač">
-        <Wave songId={current?.id || ''} serverUrl={serverUrl} duration={radioState?.duration || 0} readClock={readPosition} />
+        <Wave songId={current?.id || ''} serverUrl={serverUrl} duration={radioState?.duration || 0} readClock={readPosition} power={power} />
         <div className="fm-controls">
           <button type="button" className="fm-play" onClick={handleTuneInToggle} disabled={!current}>
-            {isTunedIn ? <Pause size={20} fill="currentColor" strokeWidth={0} /> : <Play size={20} fill="currentColor" strokeWidth={0} />}
-            <span>{isTunedIn ? 'Vypnout' : 'Naladit rádio'}</span>
+            <i aria-hidden="true">
+              <Play size={20} fill="currentColor" strokeWidth={0} />
+              <Pause size={20} fill="currentColor" strokeWidth={0} />
+            </i>
+            <Swap text={power === 'off' ? 'Naladit rádio' : power === 'tuning' ? 'Ladím' : 'Vypnout'} />
           </button>
         </div>
         <div className="fm-meta">
-          <h1 className="fm-title">{current?.title || (connected ? 'Chystá se první písnička' : 'Rádio je offline')}</h1>
-          <p className="fm-artist">{current?.artist || ' '}</p>
+          <Swap as="h1" className="fm-title" text={current?.title || (connected ? 'Chystá se první písnička' : 'Rádio je offline')} />
+          <Swap as="p" className="fm-artist" text={current?.artist || '\u00a0'} />
         </div>
         <div className="fm-volume">
           <button type="button" onClick={() => setMuted(m => !m)} aria-pressed={muted} aria-label="Ztlumit">
@@ -425,9 +460,9 @@ export default function App() {
 
       {showSettings && (
         <div
-          className="fm-overlay"
-          onClick={(e) => { if (e.target === e.currentTarget) setShowSettings(false); }}
-          onKeyDown={(e) => { if (e.key === 'Escape') setShowSettings(false); }}
+          className={`fm-overlay${closing ? ' leaving' : ''}`}
+          onClick={(e) => { if (e.target === e.currentTarget) closeSettings(); }}
+          onKeyDown={(e) => { if (e.key === 'Escape') closeSettings(); }}
         >
           <div className="fm-dialog" role="dialog" aria-modal="true" aria-labelledby="fm-settings-title">
             <h2 id="fm-settings-title">Nastavení</h2>
@@ -466,7 +501,7 @@ export default function App() {
 
             <div className="fm-actions">
               <a href="#admin" target="_blank" className="fm-textbtn fm-admin">Správa písniček</a>
-              <button type="button" className="fm-textbtn" onClick={() => setShowSettings(false)}>Zavřít</button>
+              <button type="button" className="fm-textbtn" onClick={closeSettings}>Zavřít</button>
               <button type="button" className="fm-save" onClick={handleSaveServer}>Uložit adresu</button>
             </div>
           </div>

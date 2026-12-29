@@ -444,11 +444,12 @@ export const Lyrics = memo(function Lyrics({ songId, lines: given, synced, loadi
       last = now;
 
       // The browser reports the position of the sound in steps. The lyrics run on their own even clock
-      // and only drift towards it, at most 6 % faster or slower, which nobody can see.
+      // and only drift towards it, at most 6 % faster or slower, which nobody can see
+      // (more only while catching up after tuning in).
       const clock = readClock();
       const off = clock.time - (time + passed * clock.rate);
-      if (clock.rate === 0 || Math.abs(off) > 0.15) time = clock.time;
-      else time += passed * clock.rate + Math.sign(off) * Math.min(Math.abs(off), passed * Math.min(0.06, Math.abs(off) * 1.5));
+      if (clock.rate === 0 || Math.abs(off) > 0.6) time = clock.time;
+      else time += passed * clock.rate + Math.sign(off) * Math.min(Math.abs(off), passed * (Math.abs(off) > 0.15 ? 0.35 : Math.min(0.06, Math.abs(off) * 1.5)));
       const t = time;
       const jumped = snapNext || Math.abs(t - shown) > 1.2;
       const snap = jumped || clock.rate === 0;

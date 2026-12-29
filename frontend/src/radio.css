@@ -109,7 +109,7 @@
 }
 .fm-controls { display: flex; align-items: center; gap: 4px; }
 .fm-controls button { height: 52px; display: inline-flex; align-items: center; justify-content: center; border-radius: 26px; }
-.fm .fm-play { gap: 10px; min-width: 158px; padding: 0 24px 0 20px; background: var(--tint); color: var(--deep); font-size: 16px; font-weight: 750; transition: background-color 0.2s; }
+.fm .fm-play { gap: 10px; min-width: 174px; padding: 0 24px 0 20px; background: var(--tint); color: var(--deep); font-size: 16px; font-weight: 750; transition: background-color 0.2s; }
 .fm-play:not(:disabled):hover { background: #fff; }
 .fm-play:active { transform: translateY(1px); }
 .fm-meta { order: 1; min-width: 0; }

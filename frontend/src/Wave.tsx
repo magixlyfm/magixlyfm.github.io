@@ -1,5 +1,12 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import type { SongClock } from './Lyrics';
+import { djEngine } from './djEngine';
+
+/** off, looking for the station, or playing */
+export type Power = 'off' | 'tuning' | 'on';
+
+const PHONE = window.matchMedia('(pointer: coarse)').matches;
+const STILL = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const clockText = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 
@@ -8,12 +15,20 @@ interface WaveProps {
   serverUrl: string;
   duration: number;
   readClock: () => SongClock;
+  power: Power;
 }
 
-/** The real loudness of the whole song, from its quiet intro to the last chorus. It fills up as the song plays. */
-export const Wave = memo(function Wave({ songId, serverUrl, duration, readClock }: WaveProps) {
+/** The real loudness of the whole song, from its quiet intro to the last chorus. It fills up as the song plays,
+ * runs in waves while tuning in and moves with the music around the place that is playing. */
+export const Wave = memo(function Wave({ songId, serverUrl, duration, readClock, power }: WaveProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const timeRef = useRef<HTMLSpanElement | null>(null);
+  const powerRef = useRef<Power>(power);
+  const onAt = useRef<number>(-Infinity);
+  if (powerRef.current !== power) {
+    powerRef.current = power;
+    if (power === 'on') onAt.current = performance.now();
+  }
   const [levels, setLevels] = useState<number[]>([]);
 
   useEffect(() => {
@@ -38,6 +53,10 @@ export const Wave = memo(function Wave({ songId, serverUrl, duration, readClock 
     const BAR = 3;
     const STEP = 5;
     const born = performance.now();
+    let search = 0; // 0 to 1: how much the bars run in waves
+    let loud = 0;
+    let alive = 0; // 0 to 1: how much the bars listen to the music
+    let drawn = born;
 
     const draw = () => {
       const at = Math.min(duration, readClock().time);
@@ -45,14 +64,30 @@ export const Wave = memo(function Wave({ songId, serverUrl, duration, readClock 
       if (timeRef.current && timeRef.current.textContent !== text) timeRef.current.textContent = text;
       if (!width) return;
       const played = duration ? (at / duration) * width : 0;
-      const grown = levels.length ? 1 - (1 - Math.min(1, (performance.now() - born) / 700)) ** 3 : 0;
+      const now = performance.now();
+      const dt = Math.min(0.1, (now - drawn) / 1000);
+      drawn = now;
+      const mode = STILL ? 'off' : powerRef.current;
+      search += ((mode === 'tuning' ? 1 : 0) - search) * Math.min(1, dt * 6);
+      const heard = mode === 'on' ? Math.min(1, djEngine.getSignalLevel() * 3.2) : 0;
+      loud += (heard - loud) * Math.min(1, dt * (heard > loud ? 22 : 7));
+      alive += ((mode === 'on' ? 1 : 0) - alive) * Math.min(1, dt * 3);
+      const ripple = (now - onAt.current) / 1300; // runs out from the playing place when the sound arrives
+      const head = played / STEP;
       ctx.clearRect(0, 0, width, height);
       ctx.fillStyle = '#fff';
       for (let i = 0; i < bars.length; i++) {
         const x = i * STEP;
         const done = Math.min(1, Math.max(0, (played - x) / STEP));
-        ctx.globalAlpha = 0.26 + 0.7 * done;
-        const h = Math.max(3, bars[i] * grown * height);
+        const age = levels.length ? Math.min(1, Math.max(0, (now - born - i * 3) / 650)) : 0;
+        const away = Math.abs(i - head);
+        const sway = search * (0.5 + 0.5 * Math.sin(now / 130 - i * 0.32));
+        const ring = ripple < 1 && !STILL ? Math.exp(-(((away - ripple * bars.length) / 5) ** 2)) * (1 - ripple) : 0;
+        const near = alive * Math.exp(-((away / 7) ** 2));
+        const beat = near * loud * (0.75 + 0.25 * Math.sin(i * 2.4 + now / 170));
+        ctx.globalAlpha = Math.min(1, 0.26 + 0.7 * done + 0.35 * sway + 0.5 * ring + 0.25 * beat);
+        const calm = bars[i] * (1 - (1 - age) ** 3) * (1 - 0.7 * near);
+        const h = Math.max(3, Math.min(1, calm * (1 - 0.45 * search) + 0.55 * sway + 0.45 * ring + 0.95 * beat) * height);
         ctx.beginPath();
         ctx.roundRect(x, (height - h) / 2, BAR, h, 1.5);
         ctx.fill();
@@ -76,11 +111,19 @@ export const Wave = memo(function Wave({ songId, serverUrl, duration, readClock 
     const resized = new ResizeObserver(fit);
     resized.observe(canvas);
     fit();
-    // Quick only while the bars grow in
+    // Every frame only while something moves (every other one on a phone)
     let timer = 0;
-    const loop = () => { draw(); timer = window.setTimeout(loop, performance.now() - born < 800 ? 16 : 200); };
+    let raf = 0;
+    let skipped = false;
+    const loop = () => {
+      const lively = performance.now() - born < 1500 || (!STILL && powerRef.current !== 'off') || search > 0.01;
+      skipped = lively && PHONE && !skipped;
+      if (!skipped) draw();
+      if (lively) raf = requestAnimationFrame(loop);
+      else timer = window.setTimeout(loop, 120);
+    };
     loop();
-    return () => { clearTimeout(timer); resized.disconnect(); };
+    return () => { clearTimeout(timer); cancelAnimationFrame(raf); resized.disconnect(); };
   }, [levels, duration, readClock]);
 
   return (
