@@ -1,5 +1,8 @@
+import { ADMIN_TEXTS } from './adminTexts';
+
 /** What the pages say: Czech, then English, German, Italian, French and Russian. */
 export const TEXTS: Record<string, [en: string, de: string, it: string, fr: string, ru: string]> = {
+  ...ADMIN_TEXTS,
   '{n} posluchač|{n} posluchači|{n} posluchačů': ['{n} listener|{n} listeners', '{n} Hörer|{n} Hörer', '{n} ascoltatore|{n} ascoltatori', '{n} auditeur|{n} auditeurs', '{n} слушатель|{n} слушателя|{n} слушателей'],
   'Živě, {x}': ['Live, {x}', 'Live, {x}', 'In diretta, {x}', 'En direct, {x}', 'В эфире, {x}'],
   'Server neodpovídá, zkontroluj adresu v nastavení': ['The server is not responding, check the address in the settings', 'Der Server antwortet nicht, prüfe die Adresse in den Einstellungen', "Il server non risponde, controlla l'indirizzo nelle impostazioni", "Le serveur ne répond pas, vérifie l'adresse dans les réglages", 'Сервер не отвечает, проверь адрес в настройках'],

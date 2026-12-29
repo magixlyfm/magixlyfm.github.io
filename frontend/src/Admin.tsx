@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent, KeyboardEvent, PointerEvent, ReactNode, RefObject } from 'react';
 import { ChevronDown, GripVertical, ListPlus, ListStart, LogOut, Mic2, MoreHorizontal, Music2, Play, Radio, RotateCcw, Search, SkipForward, Star, ThumbsDown, ThumbsUp, Trash2, TriangleAlert, Undo2, X } from 'lucide-react';
 import { getInitialBackendUrl, getOwnBackendUrl } from './serverUrl';
 import { useCoverTint } from './coverColor';
 import { Swap } from './motion';
+import { getLang, t as tr, tn, useLang } from './i18n';
 import './admin.css';
 
 type List = 'favorite' | 'normal';
@@ -68,7 +69,7 @@ try {
 } catch { /* ignore */ }
 
 const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-const count = (n: number) => n.toLocaleString('cs-CZ');
+const count = (n: number) => n.toLocaleString(getLang());
 const readToken = () => { try { return localStorage.getItem(TOKEN) || ''; } catch { return ''; } };
 const small = (url?: string) => url?.replace(/\/\d+x\d+-/, '/120x120-').replace(/=w\d+-h\d+/, '=w120-h120');
 
@@ -85,24 +86,29 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
       headers: { 'x-admin-token': readToken(), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body)
     });
-  } catch { throw new ApiError('Rádio neodpovídá. Zkontroluj, že běží.', 0); }
+  } catch { throw new ApiError(tr('Rádio neodpovídá. Zkontroluj, že běží.'), 0); }
   const data = await res.json().catch(() => null);
-  if (!res.ok || !data) throw new ApiError(data?.error || 'Server téhle stránce nerozumí. Restartuj rádio.', res.status);
+  if (!res.ok || !data) throw new ApiError((data?.error && tr(data.error)) || tr('Server téhle stránce nerozumí. Restartuj rádio.'), res.status);
   return data as T;
 }
 
 const minutes = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const large = (url?: string) => url?.replace(/\/\d+x\d+-/, '/1000x1000-').replace(/=w\d+-h\d+/, '=w800-h800');
-const clock = (t: number) => new Date(t).toLocaleTimeString('cs-CZ', { hour: 'numeric', minute: '2-digit' });
-const songs = (n: number) => `${count(n)} ${n === 1 ? 'písnička' : n >= 2 && n <= 4 ? 'písničky' : 'písniček'}`;
-const people = (n: number) => `${count(n)} ${n === 1 ? 'posluchač' : n >= 2 && n <= 4 ? 'posluchači' : 'posluchačů'}`;
+const clock = (t: number) => new Date(t).toLocaleTimeString(getLang(), { hour: 'numeric', minute: '2-digit' });
+const songs = (n: number) => tn('{n} písnička|{n} písničky|{n} písniček', n, count(n));
+const people = (n: number) => tn('{n} posluchač|{n} posluchači|{n} posluchačů', n, count(n));
 const ago = (t: number) => {
   const m = Math.round((Date.now() - t) / 60000);
-  if (m < 1) return 'před chvilkou';
-  if (m < 60) return `před ${m} min`;
-  if (m < 24 * 60) return `před ${Math.round(m / 60)} h`;
+  if (m < 1) return tr('před chvilkou');
+  if (m < 60) return tr('před {n} min', { n: m });
+  if (m < 24 * 60) return tr('před {n} h', { n: Math.round(m / 60) });
   const d = Math.round(m / 1440);
-  return d === 1 ? 'včera' : `před ${d} dny`;
+  return d === 1 ? tr('včera') : tr('před {n} dny', { n: d });
+};
+/** The server counts the time itself: "Pozor, hrála před 5 min." */
+const warned = (text: string) => {
+  const when = /^Pozor, hrála (?:před (\d+) (min|h)|před chvilkou)\.$/.exec(text);
+  return when ? tr('Pozor, hrála {x}.', { x: when[1] ? tr(when[2] === 'h' ? 'před {n} h' : 'před {n} min', { n: when[1] }) : tr('před chvilkou') }) : tr(text);
 };
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
@@ -203,15 +209,15 @@ function QueueList({ items, starts, act }: { items: Queued[]; starts: number[]; 
         const held = drag?.uid === s.uid;
         return (
           <li key={s.uid} data-glide={s.uid} data-held={held} data-state={s.state} style={drag ? { transform: `translateY(${held ? drag.by : shift(i)}px)` } : undefined}>
-            <button type="button" className="ad-grip" onPointerDown={e => grab(e, s.uid, i)} onPointerMove={pull} onPointerUp={drop} onPointerCancel={() => setDrag(null)} onKeyDown={e => keys(e, s.uid, i)} aria-label={`Přesunout ${s.title}, šipkami nahoru a dolů`} title="Přetáhni jinam"><GripVertical size={18} /></button>
+            <button type="button" className="ad-grip" onPointerDown={e => grab(e, s.uid, i)} onPointerMove={pull} onPointerUp={drop} onPointerCancel={() => setDrag(null)} onKeyDown={e => keys(e, s.uid, i)} aria-label={tr('Přesunout {x}, šipkami nahoru a dolů', { x: s.title })} title={tr('Přetáhni jinam')}><GripVertical size={18} /></button>
             <Cover url={s.coverUrl} />
             <Name song={s}>
-              {s.state === 'failed' ? <em>{s.error}</em> : s.now ? 'Pustí se, jakmile se stáhne' : s.state === 'loading' ? 'Stahuje se' : <>{s.artist}, asi v {clock(starts[i])}{s.other ? ', jiná nahrávka' : ''}</>}
+              {s.state === 'failed' ? <em>{tr(s.error || '')}</em> : s.now ? tr('Pustí se, jakmile se stáhne') : s.state === 'loading' ? tr('Stahuje se') : <>{s.artist}, {tr('asi v {x}', { x: clock(starts[i]) })}{s.other ? `, ${tr('jiná nahrávka')}` : ''}</>}
             </Name>
             {s.state === 'failed'
-              ? <button type="button" className="ad-icon" onClick={() => act('queue/retry', { uid: s.uid })} aria-label={`Zkusit znovu stáhnout ${s.title}`} title="Zkusit znovu"><RotateCcw size={17} /></button>
-              : <button type="button" className="ad-icon" disabled={s.now} onClick={() => act('queue/play', { uid: s.uid })} aria-label={`Pustit ${s.title} hned všem`} title="Pustit hned všem"><Play size={17} fill="currentColor" /></button>}
-            <button type="button" className="ad-icon" onClick={() => act('queue/remove', { uid: s.uid }, `${s.title} je z fronty pryč.`)} aria-label={`Vyhodit ${s.title} z fronty`} title="Vyhodit z fronty"><X size={18} /></button>
+              ? <button type="button" className="ad-icon" onClick={() => act('queue/retry', { uid: s.uid })} aria-label={tr('Zkusit znovu stáhnout {x}', { x: s.title })} title={tr('Zkusit znovu')}><RotateCcw size={17} /></button>
+              : <button type="button" className="ad-icon" disabled={s.now} onClick={() => act('queue/play', { uid: s.uid })} aria-label={tr('Pustit {x} hned všem', { x: s.title })} title={tr('Pustit hned všem')}><Play size={17} fill="currentColor" /></button>}
+            <button type="button" className="ad-icon" onClick={() => act('queue/remove', { uid: s.uid }, tr('{x} je z fronty pryč.', { x: s.title }))} aria-label={tr('Vyhodit {x} z fronty', { x: s.title })} title={tr('Vyhodit z fronty')}><X size={18} /></button>
             {s.state === 'loading' && <span className="ad-loading" aria-hidden />}
           </li>
         );
@@ -253,7 +259,7 @@ function Login({ onDone }: { onDone: () => void }) {
   const choosing = status !== null && !status.ready;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (choosing && password !== again) { setError('Hesla se neshodují.'); return; }
+    if (choosing && password !== again) { setError(tr('Hesla se neshodují.')); return; }
     setBusy(true);
     setError('');
     try {
@@ -267,35 +273,35 @@ function Login({ onDone }: { onDone: () => void }) {
   if (!trusted) {
     return (
       <div className="ad-login">
-        <h1>Je to tvoje rádio?</h1>
-        <p>Tenhle odkaz vede na server {server}. Heslo zadej, jen když tu adresu znáš.</p>
+        <h1>{tr('Je to tvoje rádio?')}</h1>
+        <p>{tr('Tenhle odkaz vede na server {x}. Heslo zadej, jen když tu adresu znáš.', { x: server })}</p>
         <button type="button" className="ad-main" onClick={() => setTrusted(true)}>Ano, je to moje</button>
-        <a href="#">Zpátky do rádia</a>
+        <a href="#">{tr('Zpátky do rádia')}</a>
       </div>
     );
   }
 
   return (
     <form className="ad-login" onSubmit={submit}>
-      <h1>{choosing ? 'Zvol si heslo' : 'Správa rádia'}</h1>
+      <h1>{choosing ? tr('Zvol si heslo') : tr('Správa rádia')}</h1>
       {choosing && !status.canChoose ? (
-        <p>Heslo ještě není zvolené. Otevři tuhle stránku na počítači, kde běží rádio.</p>
+        <p>{tr('Heslo ještě není zvolené. Otevři tuhle stránku na počítači, kde běží rádio.')}</p>
       ) : status && (
         <>
-          {choosing && <p>Budeš se jím přihlašovat do správy. Aspoň 8 znaků.</p>}
-          <label htmlFor="ad-password">Heslo</label>
+          {choosing && <p>{tr('Budeš se jím přihlašovat do správy. Aspoň 8 znaků.')}</p>}
+          <label htmlFor="ad-password">{tr('Heslo')}</label>
           <input id="ad-password" type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete={choosing ? 'new-password' : 'current-password'} minLength={choosing ? 8 : undefined} required autoFocus />
           {choosing && (
             <>
-              <label htmlFor="ad-again">Heslo ještě jednou</label>
+              <label htmlFor="ad-again">{tr('Heslo ještě jednou')}</label>
               <input id="ad-again" type="password" value={again} onChange={e => setAgain(e.target.value)} autoComplete="new-password" required />
             </>
           )}
-          <button type="submit" className="ad-main" disabled={busy}>{choosing ? 'Uložit heslo' : 'Přihlásit se'}</button>
+          <button type="submit" className="ad-main" disabled={busy}>{choosing ? tr('Uložit heslo') : tr('Přihlásit se')}</button>
         </>
       )}
       {error && <p className="ad-error" role="alert">{error}</p>}
-      <a href="#">Zpátky do rádia</a>
+      <a href="#">{tr('Zpátky do rádia')}</a>
     </form>
   );
 }
@@ -465,7 +471,7 @@ function Studio({ onSignedOut }: { onSignedOut: () => void }) {
     const r = await api<{ uid: number; warning?: string; air: Air }>('queue/add', s.list ? { key: s.key, first } : { ...s, key: undefined, first });
     if (from) fly(from);
     showAir(r.air);
-    say({ text: `${s.title} ${first ? 'hraje jako další' : 'je ve frontě'}.${r.warning ? ` ${r.warning}` : ''}`, kind: r.warning ? 'warn' : undefined, undo: () => void queueAct('queue/remove', { uid: r.uid }) });
+    say({ text: tr(first ? '{x} hraje jako další.' : '{x} je ve frontě.', { x: s.title }) + (r.warning ? ` ${warned(r.warning)}` : ''), kind: r.warning ? 'warn' : undefined, undo: () => void queueAct('queue/remove', { uid: r.uid }) });
   });
   const run = (path: string, text = '') => act(path, async () => { await api(path, {}); await reloadAir(); if (text) say({ text }); });
 
@@ -474,20 +480,19 @@ function Studio({ onSignedOut }: { onSignedOut: () => void }) {
     setRemoved(list => list.filter(s => s.key !== song.key));
   };
   const mark = (key: string, list?: List, id?: string) => setFound(f => f && f.map(s => (s.key === key || (id && s.id === id) ? { ...s, key, list } : s)));
-  const where = (list: List) => (list === 'favorite' ? 'oblíbených' : 'normálních');
 
   const save = (s: Tune, list: List) => act(s.key, async () => {
     const { song } = s.list ? await api<{ song: Song }>('move', { key: s.key, list }) : await api<{ song: Song }>('add', { ...s, list });
     put(song);
     mark(song.key, list, s.id);
     void reloadAir();
-    say({ text: s.list ? `${song.title} je teď v ${where(list)}.` : `${song.title} je uložená v ${where(list)}.` });
+    say({ text: tr(s.list ? (list === 'favorite' ? '{x} je teď v oblíbených.' : '{x} je teď v normálních.') : list === 'favorite' ? '{x} je uložená v oblíbených.' : '{x} je uložená v normálních.', { x: song.title }) });
   });
   const restore = (s: Song) => act(s.key, async () => {
     const { song } = await api<{ song: Song }>('restore', { key: s.key });
     put(song);
     mark(s.key, song.list);
-    say({ text: `${song.title} je zpátky.` });
+    say({ text: tr('{x} je zpátky.', { x: song.title }) });
   });
   const remove = (s: Song) => act(s.key, async () => {
     await api('remove', { key: s.key });
@@ -495,16 +500,16 @@ function Studio({ onSignedOut }: { onSignedOut: () => void }) {
     setRemoved(list => [s, ...list]);
     mark(s.key);
     void reloadAir();
-    say({ text: `${s.title} už rádio samo hrát nebude.`, undo: () => void restore(s) });
+    say({ text: tr('{x} už rádio samo hrát nebude.', { x: s.title }), undo: () => void restore(s) });
   });
 
   // ── Pieces used in several places ──
   const star = (s: Tune) => (
-    <button type="button" className="ad-star" aria-pressed={s.list === 'favorite'} disabled={busy.has(s.key)} onClick={() => save(s, s.list === 'favorite' ? 'normal' : 'favorite')} title={s.list === 'favorite' ? 'Dát do normálních' : 'Dát do oblíbených'} aria-label={`Oblíbená: ${s.title}`}>
-      <Star size={18} aria-hidden /><span>Oblíbená</span>
+    <button type="button" className="ad-star" aria-pressed={s.list === 'favorite'} disabled={busy.has(s.key)} onClick={() => save(s, s.list === 'favorite' ? 'normal' : 'favorite')} title={s.list === 'favorite' ? tr('Dát do normálních') : tr('Dát do oblíbených')} aria-label={tr('Oblíbená: {x}', { x: s.title })}>
+      <Star size={18} aria-hidden /><span>{tr('Oblíbená')}</span>
     </button>
   );
-  const again = (s: Tune, label = 'Do fronty') => (
+  const again = (s: Tune, label = tr('Do fronty')) => (
     <button type="button" className="ad-icon" disabled={busy.has(`q${s.key}`)} onClick={e => enqueue(s, false, e.currentTarget)} aria-label={`${label}: ${s.title}`} title={label}><ListPlus size={19} /></button>
   );
   const row = (s: Song | Found, about: ReactNode, saved: boolean) => {
@@ -516,22 +521,22 @@ function Studio({ onSignedOut }: { onSignedOut: () => void }) {
         <Cover url={s.coverUrl} />
         <Name song={s}>
           {about}
-          {current?.key === s.key ? <em>právě hraje</em> : inQueue.has(s.key) ? <em>ve frontě</em> : at ? <i>hrála {ago(at)}</i> : null}
+          {current?.key === s.key ? <em>{tr('právě hraje')}</em> : inQueue.has(s.key) ? <em>{tr('ve frontě')}</em> : at ? <i>{tr('hrála {x}', { x: ago(at) })}</i> : null}
         </Name>
-        <button type="button" className="ad-add" disabled={busy.has(`q${s.key}`)} onClick={e => enqueue(s, false, e.currentTarget)} aria-label={`Přidat ${s.title} do fronty`}><ListPlus size={19} aria-hidden /><span>Do fronty</span></button>
-        <button type="button" className="ad-icon ad-dots" aria-expanded={open === id} onClick={() => setOpen(o => (o === id ? '' : id))} aria-label={`Další možnosti: ${s.title}`}><MoreHorizontal size={20} /></button>
+        <button type="button" className="ad-add" disabled={busy.has(`q${s.key}`)} onClick={e => enqueue(s, false, e.currentTarget)} aria-label={tr('Přidat {x} do fronty', { x: s.title })}><ListPlus size={19} aria-hidden /><span>{tr('Do fronty')}</span></button>
+        <button type="button" className="ad-icon ad-dots" aria-expanded={open === id} onClick={() => setOpen(o => (o === id ? '' : id))} aria-label={tr('Další možnosti: {x}', { x: s.title })}><MoreHorizontal size={20} /></button>
         <span className="ad-more">
-          <button type="button" className="ad-first" disabled={busy.has(`q${s.key}`)} onClick={e => enqueue(s, true, e.currentTarget)} title="Na začátek fronty" aria-label={`Pustit ${s.title} jako další`}><ListStart size={19} aria-hidden /><span>Jako další</span></button>
+          <button type="button" className="ad-first" disabled={busy.has(`q${s.key}`)} onClick={e => enqueue(s, true, e.currentTarget)} title={tr('Na začátek fronty')} aria-label={tr('Pustit {x} jako další', { x: s.title })}><ListStart size={19} aria-hidden /><span>{tr('Jako další')}</span></button>
           {s.list ? star(s) : (
-            <span className="ad-save" role="group" aria-label={`Uložit ${s.title}`}>
-              {wait ? <span>Ukládám…</span> : <>
-                <span>Uložit do</span>
-                <button type="button" onClick={() => save(s, 'favorite')}>oblíbených</button>
-                <button type="button" onClick={() => save(s, 'normal')}>normálních</button>
+            <span className="ad-save" role="group" aria-label={tr('Uložit {x}', { x: s.title })}>
+              {wait ? <span>{tr('Ukládám…')}</span> : <>
+                <span>{tr('Uložit do')}</span>
+                <button type="button" onClick={() => save(s, 'favorite')}>{tr('oblíbených')}</button>
+                <button type="button" onClick={() => save(s, 'normal')}>{tr('normálních')}</button>
               </>}
             </span>
           )}
-          {saved && <button type="button" className="ad-bin" disabled={wait} onClick={() => remove(s as Song)} title="Odebrat z rádia" aria-label={`Odebrat ${s.title} z rádia`}><Trash2 size={18} aria-hidden /><span>Odebrat</span></button>}
+          {saved && <button type="button" className="ad-bin" disabled={wait} onClick={() => remove(s as Song)} title={tr('Odebrat z rádia')} aria-label={tr('Odebrat {x} z rádia', { x: s.title })}><Trash2 size={18} aria-hidden /><span>{tr('Odebrat')}</span></button>}
         </span>
       </li>
     );
@@ -539,10 +544,10 @@ function Studio({ onSignedOut }: { onSignedOut: () => void }) {
 
   const total = library?.length || 0;
   const filters: [Filter, string, number][] = [
-    ['all', 'Všechny', total],
-    ['favorite', 'Oblíbené', favorites],
-    ['normal', 'Normální', total - favorites],
-    ['removed', 'Odebrané', removed.length]
+    ['all', tr('Všechny'), total],
+    ['favorite', tr('Oblíbené'), favorites],
+    ['normal', tr('Normální'), total - favorites],
+    ['removed', tr('Odebrané'), removed.length]
   ];
   const limit = q && shown === PAGE ? 6 : shown;
   const queue = air?.queue || [];
@@ -550,7 +555,7 @@ function Studio({ onSignedOut }: { onSignedOut: () => void }) {
 
   return (
     <div className="ad-studio" data-tab={tab} style={{ '--hue': tint.hue, '--strength': tint.strength } as CSSProperties}>
-      <aside className="ad-air" aria-label="Vysílání">
+      <aside className="ad-air" aria-label={tr('Vysílání')}>
         <div className="ad-cover" aria-hidden>{covers.current.map(c => <img key={c.key + c.url} src={c.url} alt="" referrerPolicy="no-referrer" />)}</div>
         {air && current ? (
           <>
@@ -559,37 +564,37 @@ function Studio({ onSignedOut }: { onSignedOut: () => void }) {
                 <Swap as="h2" text={current.title} />
                 <Swap as="p" text={current.artist} />
               </div>
-              {current.list ? star(current) : <button type="button" className="ad-star" disabled={busy.has(current.key)} onClick={() => save(current, 'favorite')} title="Uložit do oblíbených" aria-label={`Uložit ${current.title} do oblíbených`}><Star size={18} aria-hidden /></button>}
+              {current.list ? star(current) : <button type="button" className="ad-star" disabled={busy.has(current.key)} onClick={() => save(current, 'favorite')} title={tr('Uložit do oblíbených')} aria-label={tr('Uložit {x} do oblíbených', { x: current.title })}><Star size={18} aria-hidden /></button>}
             </div>
             <Progress air={air} offset={offset} />
             {((air.likes || 0) + (air.dislikes || 0)) > 0 && (
-              <p className="ad-crowd" role="status"><ThumbsUp size={17} aria-hidden /><b key={`l${air.likes}`} aria-label={`Líbí se: ${air.likes}`}>{air.likes}</b><ThumbsDown size={17} aria-hidden /><b key={`d${air.dislikes}`} aria-label={`Nelíbí se: ${air.dislikes}`}>{air.dislikes}</b></p>
+              <p className="ad-crowd" role="status"><ThumbsUp size={17} aria-hidden /><b key={`l${air.likes}`} aria-label={tr('Líbí se: {x}', { x: air.likes ?? 0 })}>{air.likes}</b><ThumbsDown size={17} aria-hidden /><b key={`d${air.dislikes}`} aria-label={tr('Nelíbí se: {x}', { x: air.dislikes ?? 0 })}>{air.dislikes}</b></p>
             )}
             <div className="ad-controls">
-              <button type="button" className="ad-skip" disabled={busy.has('skip')} onClick={() => run('skip')}><SkipForward size={18} aria-hidden /> Přeskočit všem</button>
-              <button type="button" className="ad-speak" disabled={busy.has('speak')} onClick={() => run('speak', 'Hláška hraje všem posluchačům.')}><Mic2 size={18} aria-hidden /> Hláška</button>
+              <button type="button" className="ad-skip" disabled={busy.has('skip')} onClick={() => run('skip')}><SkipForward size={18} aria-hidden />{' '}{tr('Přeskočit všem')}</button>
+              <button type="button" className="ad-speak" disabled={busy.has('speak')} onClick={() => run('speak', tr('Hláška hraje všem posluchačům.'))}><Mic2 size={18} aria-hidden />{' '}{tr('Hláška')}</button>
             </div>
-            {air.changingTo && <p className="ad-changing" role="status">Právě se přechází na {air.changingTo}</p>}
+            {air.changingTo && <p className="ad-changing" role="status">{tr('Právě se přechází na {x}', { x: air.changingTo })}</p>}
 
             <section>
               <header>
-                <h3 data-landing>Fronta</h3>
+                <h3 data-landing>{tr('Fronta')}</h3>
                 {queue.length > 0 && <><span>{songs(queue.length)}, {queueLasts} min</span>
-                  <button type="button" onClick={() => queueAct('queue/clear', {}, 'Fronta je prázdná.')}>Vyprázdnit</button></>}
+                  <button type="button" onClick={() => queueAct('queue/clear', {}, tr('Fronta je prázdná.'))}>{tr('Vyprázdnit')}</button></>}
               </header>
               {queue.length > 0 ? <QueueList items={queue} starts={starts} act={queueAct} />
-                : <p>Nic tu nečeká, další písničku vybere hlasování. Najdi si nějakou a dej ji sem.</p>}
+                : <p>{tr('Nic tu nečeká, další písničku vybere hlasování. Najdi si nějakou a dej ji sem.')}</p>}
             </section>
 
             {air.vote.length > 0 && (
               <section>
-                <header><h3>Hlasování</h3><span>{queue.length > 0 ? 'až po frontě' : 'rozhodne o další'}</span></header>
+                <header><h3>{tr('Hlasování')}</h3><span>{queue.length > 0 ? tr('až po frontě') : tr('rozhodne o další')}</span></header>
                 <ul className="ad-list">
                   {air.vote.map(s => (
                     <li key={s.id} data-leads={s.leads}>
                       <Cover url={s.coverUrl} />
-                      <Name song={s}>{s.artist}{s.leads ? <em>zatím vede</em> : null}</Name>
-                      <b className="ad-votes" key={s.votes} aria-label={`Hlasů: ${s.votes}`}>{s.votes}</b>
+                      <Name song={s}>{s.artist}{s.leads ? <em>{tr('zatím vede')}</em> : null}</Name>
+                      <b className="ad-votes" key={s.votes} aria-label={tr('Hlasů: {x}', { x: s.votes })}>{s.votes}</b>
                       {again(s)}
                     </li>
                   ))}
@@ -599,7 +604,7 @@ function Studio({ onSignedOut }: { onSignedOut: () => void }) {
 
             {air.recent.length > 0 && (
               <details>
-                <summary><h3>Hrálo naposledy</h3><ChevronDown size={18} aria-hidden /></summary>
+                <summary><h3>{tr('Hrálo naposledy')}</h3><ChevronDown size={18} aria-hidden /></summary>
                 <ul className="ad-list">
                   {air.recent.map(s => (
                     <li key={s.at}>
@@ -612,22 +617,22 @@ function Studio({ onSignedOut }: { onSignedOut: () => void }) {
               </details>
             )}
           </>
-        ) : <p className="ad-changing">{air ? 'Rádio se právě rozjíždí.' : 'Spojuji se s rádiem…'}</p>}
+        ) : <p className="ad-changing">{air ? tr('Rádio se právě rozjíždí.') : tr('Spojuji se s rádiem…')}</p>}
       </aside>
 
       <div className="ad-songs">
         <header className="ad-head">
-          <h1>Správa rádia</h1>
-          {air && <p>{people(air.listeners)}, {air.mood.toLowerCase()}</p>}
-          <a href="#" title="Zpátky do rádia"><Radio size={18} aria-hidden /><span>Zpátky do rádia</span></a>
-          <button type="button" onClick={() => { api('logout', {}).catch(() => {}).finally(onSignedOut); }} title="Odhlásit"><LogOut size={18} aria-hidden /><span>Odhlásit</span></button>
+          <h1>{tr('Správa rádia')}</h1>
+          {air && <p>{people(air.listeners)}, {tr(air.mood).toLowerCase()}</p>}
+          <a href="#" title={tr('Zpátky do rádia')}><Radio size={18} aria-hidden /><span>{tr('Zpátky do rádia')}</span></a>
+          <button type="button" onClick={() => { api('logout', {}).catch(() => {}).finally(onSignedOut); }} title={tr('Odhlásit')}><LogOut size={18} aria-hidden /><span>{tr('Odhlásit')}</span></button>
         </header>
 
         <div className="ad-search">
           <Search size={21} aria-hidden />
-          <input ref={searchBox} type="text" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') setQuery(''); }} placeholder="Najdi písničku, nebo vlož odkaz" aria-label="Hledat písničku" enterKeyHint="search" autoComplete="off" spellCheck={false} autoFocus={matchMedia('(min-width: 900px)').matches} />
-          {query && <button type="button" onClick={() => { setQuery(''); searchBox.current?.focus(); }} aria-label="Smazat hledání"><X size={20} /></button>}
-          <span className="ad-switch" role="group" aria-label="Kde hledat nové písničky" data-at={source}>
+          <input ref={searchBox} type="text" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') setQuery(''); }} placeholder={tr('Najdi písničku, nebo vlož odkaz')} aria-label={tr('Hledat písničku')} enterKeyHint="search" autoComplete="off" spellCheck={false} autoFocus={matchMedia('(min-width: 900px)').matches} />
+          {query && <button type="button" onClick={() => { setQuery(''); searchBox.current?.focus(); }} aria-label={tr('Smazat hledání')}><X size={20} /></button>}
+          <span className="ad-switch" role="group" aria-label={tr('Kde hledat nové písničky')} data-at={source}>
             {SOURCES.map(([id, name]) => <button key={id} type="button" aria-pressed={source === id} onClick={() => chooseSource(id)}>{name}</button>)}
           </span>
         </div>
@@ -635,76 +640,76 @@ function Studio({ onSignedOut }: { onSignedOut: () => void }) {
         {q.length >= 2 && (
           <section className="ad-section" aria-busy={searching}>
             <h2>{isLink ? 'Z odkazu' : `Na ${source === 'music' ? 'YT Music' : 'YouTube'}`}</h2>
-            {searching ? <ul aria-label="Hledám">{[0, 1, 2, 3].map(i => <li key={i} className="ad-row ad-blank"><span /><span /></li>)}</ul>
-              : found && found.length > 0 ? <ul>{found.map(r => row(r, <>{r.artist}, {minutes(r.duration)}{r.list ? <em>{r.list === 'favorite' ? 'v oblíbených' : 'v normálních'}</em> : r.otherVersion ? <i>v rádiu je {r.otherVersion}</i> : null}</>, false))}</ul>
-                : found && <p>{source === 'music' ? 'Tady nic není. Zkus přepnout na YouTube.' : 'Tady nic není. Zkus přepnout na YT Music.'}</p>}
+            {searching ? <ul aria-label={tr('Hledám')}>{[0, 1, 2, 3].map(i => <li key={i} className="ad-row ad-blank"><span /><span /></li>)}</ul>
+              : found && found.length > 0 ? <ul>{found.map(r => row(r, <>{r.artist}, {minutes(r.duration)}{r.list ? <em>{r.list === 'favorite' ? tr('v oblíbených') : tr('v normálních')}</em> : r.otherVersion ? <i>{tr('v rádiu je {x}', { x: r.otherVersion })}</i> : null}</>, false))}</ul>
+                : found && <p>{source === 'music' ? tr('Tady nic není. Zkus přepnout na YouTube.') : tr('Tady nic není. Zkus přepnout na YT Music.')}</p>}
           </section>
         )}
 
         {!isLink && (
           <section className="ad-section">
-            <h2>{q ? 'Uložené v rádiu' : 'Písničky v rádiu'}</h2>
+            <h2>{q ? tr('Uložené v rádiu') : tr('Písničky v rádiu')}</h2>
             <div className="ad-bar">
-              <div className="ad-filters" role="group" aria-label="Co ukázat">
+              <div className="ad-filters" role="group" aria-label={tr('Co ukázat')}>
                 {filters.map(([id, name, n]) => (
                   <button key={id} type="button" aria-pressed={filter === id} onClick={() => { setFilter(id); setShown(PAGE); }}>{name} <span>{count(n)}</span></button>
                 ))}
               </div>
               {filter !== 'removed' && (
-                <label className="ad-sort"><span>Řadit</span>
-                  <select value={sort} onChange={e => { setSort(e.target.value as Sort); setShown(PAGE); }}>{SORTS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
+                <label className="ad-sort"><span>{tr('Řadit')}</span>
+                  <select value={sort} onChange={e => { setSort(e.target.value as Sort); setShown(PAGE); }}>{SORTS.map(([id, name]) => <option key={id} value={id}>{tr(name)}</option>)}</select>
                   <ChevronDown size={16} aria-hidden />
                 </label>
               )}
             </div>
             {library && filter !== 'removed' && (
-              <div className="ad-facets" role="group" aria-label="Zúžit výběr">
+              <div className="ad-facets" role="group" aria-label={tr('Zúžit výběr')}>
                 {facets.map(f => (
                   <label key={f.id} data-on={Boolean(narrow[f.id]) || undefined}>
-                    <select aria-label={f.all} value={narrow[f.id] || ''} onChange={e => { const v = e.target.value; setNarrow(o => ({ ...o, [f.id]: v })); setShown(PAGE); }}>
-                      <option value="">{f.all}</option>
-                      {f.options.filter(([v]) => f.n[v] || narrow[f.id] === v).map(([v, name]) => <option key={v} value={v}>{name} ({count(f.n[v] || 0)})</option>)}
+                    <select aria-label={tr(f.all)} value={narrow[f.id] || ''} onChange={e => { const v = e.target.value; setNarrow(o => ({ ...o, [f.id]: v })); setShown(PAGE); }}>
+                      <option value="">{tr(f.all)}</option>
+                      {f.options.filter(([v]) => f.n[v] || narrow[f.id] === v).map(([v, name]) => <option key={v} value={v}>{tr(name)} ({count(f.n[v] || 0)})</option>)}
                     </select>
-                    <span aria-hidden>{f.options.find(([v]) => v === narrow[f.id])?.[1] || f.all}</span>
+                    <span aria-hidden>{tr(f.options.find(([v]) => v === narrow[f.id])?.[1] || f.all)}</span>
                     <ChevronDown size={16} aria-hidden />
                   </label>
                 ))}
-                {narrowed && <button type="button" onClick={() => { setNarrow({}); setShown(PAGE); }}><X size={16} aria-hidden /> Zrušit výběr</button>}
-                {narrowed && <p role="status" key={visible.length}>{count(visible.length)} {visible.length === 1 ? 'písnička' : visible.length > 1 && visible.length < 5 ? 'písničky' : 'písniček'}</p>}
+                {narrowed && <button type="button" onClick={() => { setNarrow({}); setShown(PAGE); }}><X size={16} aria-hidden />{' '}{tr('Zrušit výběr')}</button>}
+                {narrowed && <p role="status" key={visible.length}>{songs(visible.length)}</p>}
               </div>
             )}
             {library && sort === 'fits' && fits.on && filter !== 'removed' && !q && current && (
-              <p className="ad-after">{visible.length > 0 && (fits.fits[visible[0].key] || 0) < 25 ? <>Po písničce <b>{(last || current).title}</b> z toho nic přímo nesedí. Nahoře je to nejbližší.</> : <>Nahoře je, co by se hodilo po písničce <b>{(last || current).title}</b>.</>}</p>
+              <p className="ad-after">{tr(visible.length > 0 && (fits.fits[visible[0].key] || 0) < 25 ? 'Po písničce {x} z toho nic přímo nesedí. Nahoře je to nejbližší.' : 'Nahoře je, co by se hodilo po písničce {x}.').split('{x}').map((part, i) => <Fragment key={i}>{i > 0 && <b>{(last || current).title}</b>}{part}</Fragment>)}</p>
             )}
-            {!library ? <p>{notice?.kind === 'bad' ? '' : 'Načítám písničky…'}</p> : visible.length === 0 ? (
-              <p>{q ? 'Uložená tu taková není.' : filter === 'removed' ? 'Nic odebraného tu není.' : narrowed ? 'Takovou písničku tu nemáš. Zkus některý výběr zrušit.' : 'Zatím tu nic není.'}</p>
+            {!library ? <p>{notice?.kind === 'bad' ? '' : tr('Načítám písničky…')}</p> : visible.length === 0 ? (
+              <p>{q ? tr('Uložená tu taková není.') : filter === 'removed' ? tr('Nic odebraného tu není.') : narrowed ? tr('Takovou písničku tu nemáš. Zkus některý výběr zrušit.') : tr('Zatím tu nic není.')}</p>
             ) : (
               <ul key={`${filter}${sort}${Object.values(narrow).join()}${sort === 'fits' ? fits.on : ''}`}>
                 {visible.slice(0, limit).map(s => filter === 'removed' ? (
                   <li key={s.key} className="ad-row">
                     <Cover url={s.coverUrl} />
                     <Name song={s} />
-                    <button type="button" className="ad-add ad-back" disabled={busy.has(s.key)} onClick={() => restore(s)} aria-label={`Vrátit ${s.title} do rádia`}><Undo2 size={18} aria-hidden /><span>Vrátit</span></button>
+                    <button type="button" className="ad-add ad-back" disabled={busy.has(s.key)} onClick={() => restore(s)} aria-label={tr('Vrátit {x} do rádia', { x: s.title })}><Undo2 size={18} aria-hidden /><span>{tr('Vrátit')}</span></button>
                   </li>
-                ) : row(s, <>{s.artist}{s.year ? `, ${s.year}` : ''}{sort === 'fits' && (fits.fits[s.key] || 0) >= 70 ? <em>skvěle sedí</em> : s.trending ? <em>v žebříčcích</em> : null}{s.taste ? <i>{s.taste === 'liked' ? 'lidi ji mají rádi' : 'lidem se nelíbí'}</i> : null}</>, true))}
+                ) : row(s, <>{s.artist}{s.year ? `, ${s.year}` : ''}{sort === 'fits' && (fits.fits[s.key] || 0) >= 70 ? <em>{tr('skvěle sedí')}</em> : s.trending ? <em>{tr('v žebříčcích')}</em> : null}{s.taste ? <i>{s.taste === 'liked' ? tr('lidi ji mají rádi') : tr('lidem se nelíbí')}</i> : null}</>, true))}
               </ul>
             )}
-            {visible.length > limit && <button type="button" className="ad-rest" onClick={() => setShown(n => n + PAGE)}>Ukázat další, celkem {count(visible.length)}</button>}
+            {visible.length > limit && <button type="button" className="ad-rest" onClick={() => setShown(n => n + PAGE)}>{tr('Ukázat další, celkem {n}', { n: count(visible.length) })}</button>}
           </section>
         )}
       </div>
 
-      <nav className="ad-tabs" aria-label="Části správy">
-        <button type="button" aria-pressed={tab === 'songs'} onClick={() => { setTab('songs'); scrollTo(0, 0); }}><Search size={20} aria-hidden /> Písničky</button>
-        <button type="button" data-landing aria-pressed={tab === 'air'} onClick={() => { setTab('air'); scrollTo(0, 0); }}><Radio size={20} aria-hidden /> Vysílání{queue.length > 0 && <b key={queue.length}>{queue.length}</b>}</button>
+      <nav className="ad-tabs" aria-label={tr('Části správy')}>
+        <button type="button" aria-pressed={tab === 'songs'} onClick={() => { setTab('songs'); scrollTo(0, 0); }}><Search size={20} aria-hidden />{' '}{tr('Písničky')}</button>
+        <button type="button" data-landing aria-pressed={tab === 'air'} onClick={() => { setTab('air'); scrollTo(0, 0); }}><Radio size={20} aria-hidden />{' '}{tr('Vysílání')}{queue.length > 0 && <b key={queue.length}>{queue.length}</b>}</button>
       </nav>
 
       {notice && (
         <div className="ad-notice" key={notice.n} data-kind={notice.kind} role={notice.kind === 'bad' ? 'alert' : 'status'}>
           {notice.kind && <TriangleAlert size={19} aria-hidden />}
           <span>{notice.text}</span>
-          {notice.undo && <button type="button" onClick={() => { const undo = notice.undo!; setNotice(null); undo(); }}>Vrátit</button>}
-          <button type="button" onClick={() => setNotice(null)} aria-label="Zavřít zprávu"><X size={18} /></button>
+          {notice.undo && <button type="button" onClick={() => { const undo = notice.undo!; setNotice(null); undo(); }}>{tr('Vrátit')}</button>}
+          <button type="button" onClick={() => setNotice(null)} aria-label={tr('Zavřít zprávu')}><X size={18} /></button>
         </div>
       )}
     </div>
@@ -712,8 +717,9 @@ function Studio({ onSignedOut }: { onSignedOut: () => void }) {
 }
 
 export default function Admin() {
+  const lang = useLang();
   const [inside, setInside] = useState(() => Boolean(readToken()));
   const signedOut = useCallback(() => { localStorage.removeItem(TOKEN); setInside(false); }, []);
-  useEffect(() => { document.title = 'Správa rádia, Magixly FM'; }, []);
+  useEffect(() => { document.title = `${tr('Správa rádia')}, Magixly FM`; }, [lang]);
   return <main className="ad">{inside ? <Studio onSignedOut={signedOut} /> : <Login onDone={() => setInside(true)} />}</main>;
 }

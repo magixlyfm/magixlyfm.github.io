@@ -518,6 +518,7 @@ export default function App() {
   const tried = trial && current && trial.play === playOf(current) ? trial.lines : null;
 
   const lang = useLang();
+  useEffect(() => { document.title = `Magixly FM, ${t('Živé rádio')}`; }, [lang]);
   const listeners = radioState?.listeners ?? 0;
   const listenersText = tn('{n} posluchač|{n} posluchači|{n} posluchačů', listeners);
   // The old cover stays underneath while the new one fades in
