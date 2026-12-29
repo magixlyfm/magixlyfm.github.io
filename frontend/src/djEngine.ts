@@ -54,7 +54,8 @@ const CLOSED = 20;
 // Phones: a slower processor and a connection that comes and goes
 const PHONE = window.matchMedia?.('(pointer: coarse)').matches ?? false;
 const KEEP_SONGS = 3;   // whole songs held in memory, about 4 MB each
-const NEAR = 0.35;      // seconds from the live broadcast that a slightly different speed can make up for
+const NEAR = 0.35;      // right after tuning in: further than this (seconds) from the live broadcast means a jump
+const FAR = 0.9;        // later a different speed makes up for this much, because a jump can be heard
 
 const sleep = (ms: number) => new Promise<void>(resolve => window.setTimeout(resolve, ms));
 const curve = (fn: (x: number) => number) => Float32Array.from({ length: 65 }, (_, i) => fn(i / 64));
@@ -79,6 +80,7 @@ export class MagixlyDjEngine {
   private fetching: { url: string; done: Promise<void>; stop: AbortController } | null = null;
   private live0: ((url: string) => number | null) | null = null;
   private drifts: number[] = [];
+  private tunedAt = -Infinity;
   private jumpedAt = 0;
   private jumps = 0;
   private seekCost = 0.15;
@@ -345,6 +347,7 @@ export class MagixlyDjEngine {
     this.setActiveDeckInstant(id, gain);
     this.put(deck, url);
     this.restartDrift();
+    this.tunedAt = performance.now();
     const join = () => {
       const at = this.live0?.(url);
       if (deck.url === url && at && at > 1) deck.el.currentTime = Math.min(at + this.seekCost, Math.max(0, (deck.el.duration || Infinity) - 0.5));
@@ -362,7 +365,7 @@ export class MagixlyDjEngine {
 
   /**
    * Keeps every listener at the same moment of the song. Loading takes a phone a second or more and a weak signal
-   * adds pauses; without this it would stay behind for good. Small differences are made up by playing up to 0.8 %
+   * adds pauses; without this it would stay behind for good. Small differences are made up by playing about 1 %
    * faster or slower, which nobody hears, larger ones by a short jump.
    */
   private keepLive() {
@@ -382,7 +385,7 @@ export class MagixlyDjEngine {
     if (this.drifts.length > 5) this.drifts.shift();
     const off = [...this.drifts].sort((a, b) => a - b)[this.drifts.length >> 1];
 
-    if (Math.abs(off) > NEAR) {
+    if (Math.abs(off) > (performance.now() - this.tunedAt < 12000 ? NEAR : FAR)) {
       // The first jumps come right after tuning in; later ones are kept apart
       if (performance.now() - this.jumpedAt < (this.jumps < 3 ? 1500 : 10000)) return;
       if (this.jumpedAt && performance.now() - this.jumpedAt < 4000) this.seekCost = Math.max(0, Math.min(1.5, this.seekCost - off));
@@ -400,7 +403,7 @@ export class MagixlyDjEngine {
       return;
     }
     this.correcting = true;
-    const rate = 1 - Math.sign(off) * Math.max(0.003, Math.min(0.008, Math.abs(off) / 15));
+    const rate = 1 - Math.sign(off) * Math.max(0.003, Math.min(Math.abs(off) > NEAR ? 0.012 : 0.008, Math.abs(off) / 15));
     if (Math.sign(rate - 1) !== Math.sign(el.playbackRate - 1) || Math.abs(rate - el.playbackRate) > 0.002) {
       el.preservesPitch = false;
       el.playbackRate = rate;
@@ -511,7 +514,7 @@ export class MagixlyDjEngine {
     const before = this.running;
     if (before && !before.swapped && before.started && this.decks[before.to].url === url) {
       const el = this.decks[before.from].el;
-      const at = before.plan.bars.find(b => b > el.currentTime + 0.35);
+      const at = before.plan.bars.find(b => b > Math.max(el.currentTime + 0.35, plan.at - 0.1));
       if (at !== undefined && at < before.at) {
         const shifted = { ...before.plan, swapIn: before.plan.swapIn - (before.at - at) * before.rate / el.playbackRate };
         const next: RunningMix = { ...before, token: ++this.mixToken, plan: shifted, at, onSwap };
@@ -537,7 +540,7 @@ export class MagixlyDjEngine {
     const ctx = this.ctx!;
     const out = this.decks![mix.from];
     const inc = this.decks![mix.to];
-    const { plan } = mix;
+    let { plan } = mix;
     const alive = () => mix.token === this.mixToken;
 
     // 1. Load the new song on a closed deck
@@ -585,7 +588,25 @@ export class MagixlyDjEngine {
       mix.at = plan.bars.reduce((a, b) => (Math.abs(b - plan.at) < Math.abs(a - plan.at) ? b : a));
     }
     mix.rate = plan.rate * (plan.beats > 0 ? outRate : 1);
-    const swapAt = dead ? ctx.currentTime + 0.25 : ctx.currentTime + (mix.at - position) / outRate;
+    let swapAt = dead ? ctx.currentTime + 0.25 : ctx.currentTime + (mix.at - position) / outRate;
+
+    // After a skip the radio is already in the new song: come in exactly where it is
+    if (skip) {
+      const landing = await this.land(mix, url, dead);
+      if (!alive()) return;
+      if (landing) {
+        plan = mix.plan;
+        swapAt = landing.swapAt;
+        this.automate(mix, swapAt, true);
+        this.playMixSweeper(plan, swapAt - ctx.currentTime);
+        await sleep(Math.max(0, (landing.startAt - ctx.currentTime) * 1000 - 12));
+        if (!alive()) return;
+        inc.el.play().catch(() => {});
+        mix.started = true;
+        void this.follow(mix);
+        return;
+      }
+    }
 
     // 3. Start it silently a little earlier, so there is time to line the beats up
     const overlap = plan.beats * plan.outBeat / outRate;
@@ -601,6 +622,47 @@ export class MagixlyDjEngine {
     inc.el.play().catch(() => {});
     mix.started = true;
     void this.follow(mix);
+  }
+
+  /**
+   * Gets the new song ready at the place where the broadcast will be in a moment. The old one plays on until the new
+   * one is really loaded there, however long that takes, so there is neither silence nor a jump afterwards.
+   */
+  private async land(mix: RunningMix, url: string, dead: boolean): Promise<{ swapAt: number; startAt: number } | null> {
+    const ctx = this.ctx!;
+    const out = this.decks![mix.from];
+    const { el } = this.decks![mix.to];
+    const alive = () => mix.token === this.mixToken;
+    const live = () => { const p = this.live0?.(url); return p == null ? null : p + this.getOutputLatency(); };
+    // The new time comes right after the order to skip, on a weak signal a little later
+    for (let i = 0; i < 150 && live() === null; i++) { await sleep(20); if (!alive()) return null; }
+    if (live() === null) return null;
+
+    const outRate = out.el.playbackRate || 1;
+    const outNow = () => out.el.currentTime + out.lag;
+    let ahead = this.songs.has(url) ? 0.7 : 1.1;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      // The moment the radio meant, on a bar of the old song, when there is still time for it
+      const left = mix.plan.swapIn - live()!;
+      const bar = dead ? undefined : mix.plan.bars.find(b => Math.abs((b - outNow()) / outRate - left) < 0.2);
+      const planned = attempt === 0 && left > 0.45;
+      const inTime = planned && mix.plan.beats > 0 && bar !== undefined;
+      const rate = inTime ? mix.plan.rate * outRate : 1;
+      const place = planned ? mix.plan.swapIn : live()! + ahead;
+      const until = () => (inTime ? (bar! - outNow()) / outRate : place - live()!);
+      const lead = Math.max(0, Math.min(0.3, until() - 0.3, place / rate));
+      el.preservesPitch = Math.abs(rate - 1) > 0.035;
+      el.playbackRate = rate;
+      el.currentTime = place - lead * rate;
+      while ((el.seeking || el.readyState < 3) && until() - lead > 0.06) { await sleep(15); if (!alive()) return null; }
+      if (el.seeking || el.readyState < 3 || until() - lead < 0.03) { ahead = Math.min(6, ahead * 1.7); continue; }
+      const swapAt = ctx.currentTime + until();
+      mix.at = inTime ? bar! : outNow() + until() * outRate;
+      mix.rate = rate;
+      if (!inTime) mix.plan = { ...mix.plan, kind: mix.plan.beats > 0 ? 'drop' : mix.plan.kind, beats: 0, rate: 1, swapIn: place, bars: [] };
+      return { swapAt, startAt: swapAt - lead };
+    }
+    return null;
   }
 
   /** Moves faders, filters and effects. `swapAt` is on the audio clock. */

@@ -179,6 +179,7 @@ export default function App() {
 
   const showState = (state: RadioState) => {
     heldStateRef.current = null;
+    radioStateRef.current = state;
     setRadioState(state);
     if (state.currentTrack && state.currentTrack.id !== currentTrackIdRef.current) {
       currentTrackIdRef.current = state.currentTrack.id;
